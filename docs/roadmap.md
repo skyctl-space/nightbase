@@ -43,5 +43,6 @@ what is next and what nobody has checked.
   `box.json`, and that reloading the modules after the seed works.
 - That the hotspot starts on this radio in 5 GHz on channel 36.
 - That `x-systemd.growfs` grows the root on the `rootfs` partition.
-- Whether Armbian's kernel enables `CONFIG_PWM_GPIO`, `CONFIG_LEDS_GPIO`,
-  `CONFIG_KEYBOARD_GPIO`.
+- The kernel's configuration was read (`kernel/README.md`: `pwm-gpio` is a
+  module, LEDs and keys are built in, `pwm-beeper` is off), but none of it
+  has run on the box.

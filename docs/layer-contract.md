@@ -1,0 +1,22 @@
+# What a layer may rely on
+
+Nightbase never knows which application runs on it. A layer (SkyCtl, or your
+own software) uses only what is listed here. Changing any of it in an
+incompatible way needs a new major version of Nightbase and a note in the
+release.
+
+| Promise | Where | Details |
+|---|---|---|
+| The box's hardware, described | `/usr/share/nightbase/box.json`, schema `/usr/share/nightbase/box.schema.json` | `schema/box.schema.json`; `schema_version` changes on an incompatible change |
+| Which build this is | `/etc/nightbase/release` | box, commit, Debian snapshot, kernel |
+| 12 V ports | `/run/nightbase/power/<id>`, group `power`, `nightbase-power`, `/etc/nightbase/power.toml` | `docs/power.md` |
+| Data partition | `/srv/data` (from `box.json`, `data.mountpoint`), ext4, label `data` | `docs/data-partition.md`; keep your files in your own folder there |
+| Hotspot switch | `/etc/nightbase/network.d/hotspot.enabled` (`false` turns the base hotspot off), or mask `nightbase-hotspot.service` | `docs/network.md` |
+| Hotspot settings from the installer | `/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection` (root only), `/etc/nightbase/network.d/country` | `docs/network.md` |
+| Login | user `astro`; SSH on | `docs/network.md` |
+| First-boot result | `/var/lib/nightbase/seed.json` (no secrets) | `docs/seed-format.md` |
+| Packages | Debian 13 `main` from `deb.debian.org`; add your own apt source | |
+
+Ways to build on it (section 15.3 of the design): install your packages on a
+running box with apt, or (later) build an image of your own with the layer
+tool from a pinned base release. The layer tool does not exist yet.

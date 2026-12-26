@@ -40,19 +40,20 @@ working system on your ASIAIR Plus today, use theirs.
 
 | Piece | Where | Status |
 |---|---|---|
-| Debian 13 root file system, built in CI from a pinned `snapshot.debian.org` date, with a pinned kernel (by SHA-256) | `build/`, `boxes/<box>/pins.env` | builds in CI; never booted |
-| A box description for programs: ports, LEDs, buzzer, button, radio, data partition | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | written; the hardware facts are unverified |
-| 12 V power ports: named links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, and a boot-state service reading `/etc/nightbase/power.toml` | `rootfs/` | **all ports off by default**; tested against a fake sysfs only |
-| First boot: Wi-Fi and Bluetooth firmware from **your own backup**, through a "seed" written to the box by an installer | `rootfs/`, `docs/seed-format.md` | tested against fake files only |
-| A data partition: ext4, label `data`, mounted at `/srv/data` (formatted only when you asked for it) | `rootfs/`, `docs/data-partition.md` | tested against fakes only |
-| A hotspot (`10.42.0.1/24`, DHCP, no routing) whose name and password come from the seed; Ethernet by DHCP; `<hostname>.local` | `rootfs/` | no hotspot exists until you give it a name and password |
-| SSH with **no default password**: one user, `astro`, locked until the seed gives a password hash or a key | `rootfs/` | per-unit host keys made at first boot |
-| A check that fails the build if any ZWO or Broadcom file is in the repository or the image | `build/check-forbidden.py` | runs in CI |
+| Debian 13 root file system from a pinned `snapshot.debian.org` date, with Armbian's mainline kernel package pinned by SHA-256; as a tarball and as an ext4 image for the box's root partition | `build/`, `boxes/<box>/pins.env`, `docs/building.md` | builds in CI on arm64; two local builds gave identical results; **never booted** |
+| A box description for programs: ports, LEDs, buzzer, button, radio, partitions | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | the hardware facts are unverified |
+| 12 V power ports: links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, a boot-state service reading `/etc/nightbase/power.toml` | `docs/power.md` | **all ports off by default**; tested against a fake sysfs only |
+| First boot: Wi-Fi and Bluetooth firmware from **your own backup**, host name, login and hotspot, through a "seed" an installer writes to the box | `docs/seed-format.md` | tested against fake partitions only |
+| A data partition: ext4, label `data`, at `/srv/data`, formatted only when you asked for it | `docs/data-partition.md` | tested against fakes only |
+| A hotspot (`10.42.0.1/24`, DHCP, no routing) with the name and password you chose; Ethernet by DHCP; `<hostname>.local` | `docs/network.md` | no hotspot exists until you give it a name and password |
+| SSH with **no default password**: one user, `astro`, locked until the seed gives a password hash or a key; host keys made on each box | `docs/network.md` | |
+| What a layer (your software, or SkyCtl) may rely on | `docs/layer-contract.md` | |
+| A check that fails the build if any ZWO or Broadcom file is in the repository or the image | `build/check-forbidden.py` | runs in CI on the tree and on every built root file system |
 
-Not there yet: the device tree and the boot image for the ASIAIR Plus's `boot`
-partition, the installer (that is SkyCtl Imager, a separate project), the
-image bundle and layer tool, Bluetooth bring-up details, LEDs, buzzer and
-button services. See `docs/roadmap.md`.
+Not there yet: the device tree and the boot image for the box's `boot`
+partition (so nothing built here can boot a box yet), the image bundle and
+layer tool, Bluetooth bring-up details, LEDs, buzzer and button services, and
+the installer (SkyCtl Imager, a separate project). See `docs/roadmap.md`.
 
 ## Never in this repository or its images
 

@@ -5,6 +5,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"  # weekly: build twice and compare (reproducibility)
   workflow_dispatch:
 
 permissions:
@@ -27,15 +29,67 @@ jobs:
         run: python -m pip install --disable-pip-version-check jsonschema==4.25.1
       - name: Forbidden files (no ZWO or Broadcom files, ever)
         run: python build/check-forbidden.py --tree .
+      - name: Shell scripts
+        run: shellcheck -S warning build/*.sh
       - name: Unit tests
         env:
           NIGHTBASE_REQUIRE_JSONSCHEMA: "1"
         run: python -m unittest discover -s tests -v
 
+  rootfs:
+    name: Root file system (arm64, ${{ matrix.box }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        box: [asiair-plus-rk3568]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download cache (Debian packages from the pinned snapshot, the kernel package)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nightbase
+          key: nightbase-dl-${{ matrix.box }}-${{ hashFiles(format('boxes/{0}/pins.env', matrix.box), format('boxes/{0}/packages.txt', matrix.box), 'build/packages-base.txt') }}
+      - name: Build (includes the forbidden-files check on the root file system)
+        run: |
+          mkdir -p ~/.cache/nightbase
+          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase build/build-rootfs.sh "${{ matrix.box }}" out
+      - name: Second build, compared with the first (weekly)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase build/build-rootfs.sh "${{ matrix.box }}" out2
+          grep -E ' rootfs\.(tar|ext4)$' out/SHA256SUMS > a.txt
+          grep -E ' rootfs\.(tar|ext4)$' out2/SHA256SUMS > b.txt
+          diff a.txt b.txt && echo "reproducible: both builds are identical"
+      - name: Summary
+        run: |
+          {
+            echo "### ${{ matrix.box }}: root file system (never booted on hardware)"
+            echo
+            echo '```'
+            cat out/SHA256SUMS
+            echo '```'
+            echo
+            echo "$(wc -l < out/packages.tsv) Debian packages; sizes:"
+            echo '```'
+            ls -l out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the package list and checksums (not the image)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rootfs-manifest-${{ matrix.box }}
+          path: |
+            out/packages.tsv
+            out/build-info.json
+            out/SHA256SUMS
+          retention-days: 30
+
   ci-passed:
     name: CI passed
     if: always()
-    needs: [checks]
+    needs: [checks, rootfs]
     runs-on: ubuntu-24.04
     steps:
       - name: All jobs passed
