@@ -1,0 +1,61 @@
+# Building the root file system
+
+```sh
+build/build-rootfs.sh asiair-plus-rk3568 out/
+```
+
+Needs an **arm64** machine with Docker: GitHub's `ubuntu-24.04-arm` runners
+(CI builds every pull request this way), or a Mac with Apple silicon through
+Colima. There is no emulation: an x86-64 engine is refused.
+
+## What happens
+
+1. A builder container is made from `BUILDER_IMAGE` (pinned by digest), with
+   its own tools from the same Debian snapshot (`build/Dockerfile`).
+2. The source goes in with `docker cp` (no bind mount, so it works where the
+   folder is not shared with the Docker machine).
+3. `build/in-container.sh` downloads Armbian's kernel package and **checks its
+   SHA-256** against `pins.env`, then runs `mmdebstrap` for Debian 13 from
+   `snapshot.debian.org` at `DEBIAN_SNAPSHOT` (main, updates and security, all
+   at that moment), with the packages in `build/packages-base.txt` and the
+   box's `packages.txt`.
+4. `build/customize.sh` installs the kernel, Nightbase's files (`rootfs/`,
+   then `boxes/<box>/rootfs/`, `box.json`), writes `fstab` from `box.json`,
+   creates the locked user `astro`, enables the services, runs
+   `systemd-analyze verify` on Nightbase's units and smoke-runs its tools
+   inside the root, writes the package list, and cleans: no SSH host keys, an
+   empty `machine-id`, no logs, no apt lists. Every timestamp is clamped to
+   `SOURCE_DATE_EPOCH`.
+5. `build/check-forbidden.py --tar` fails the build on any ZWO or Broadcom
+   file.
+6. `build/make-ext4.py` makes the ext4 image for the root partition (fixed
+   UUID, hash seed and clock).
+
+## Output
+
+| File | |
+|---|---|
+| `rootfs.tar.zst` | the root file system as a tarball (for layers to build on) |
+| `rootfs.ext4.zst` | the same as an ext4 image for the `rootfs` partition; grown to the partition at first boot |
+| `packages.tsv` | every Debian package with its version |
+| `build-info.json` | box, commit, snapshot, kernel package URL and SHA-256 |
+| `SHA256SUMS` | the compressed files, and `rootfs.tar` / `rootfs.ext4` uncompressed (compare these between two builds) |
+
+There is **no boot image** for the `boot` partition yet (it needs the device
+tree, `docs/roadmap.md`), so nothing built here can boot a box. CI keeps the
+package list and checksums of each build; it publishes no image.
+
+## Reproducibility
+
+The inputs are pinned: the builder image by digest, Debian by snapshot date,
+the kernel by SHA-256, and `SOURCE_DATE_EPOCH` is the snapshot's moment. Two
+builds of the same commit are expected to give the same `rootfs.tar` and
+`rootfs.ext4`; a weekly CI run builds twice and compares them. The compressed
+files are not compared.
+
+## Caches
+
+Downloads (Debian packages, the kernel package) are kept in the Docker volume
+`nightbase-cache`, or in the folder `NIGHTBASE_CACHE_DIR` if set (CI uses
+that, with `actions/cache`). A cached package is still verified: apt checks
+Debian's signatures, the build checks the kernel's SHA-256.

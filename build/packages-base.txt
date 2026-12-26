@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# Debian packages in every Nightbase root file system (Debian main only, no
+# recommends). One per line; '#' starts a comment.
+
+# system
+systemd
+systemd-sysv
+systemd-timesyncd
+udev
+dbus
+kmod
+initramfs-tools
+sudo
+tzdata
+ca-certificates
+procps
+zstd
+less
+nano
+
+# storage
+e2fsprogs
+dosfstools
+fdisk
+mmc-utils
+
+# network
+network-manager
+dnsmasq-base
+iw
+wireless-regdb
+rfkill
+iproute2
+iputils-ping
+ethtool
+avahi-daemon
+libnss-mdns
+openssh-server
+curl
+
+# hardware
+bluez
+gpiod
+usbutils
+
+# Nightbase's own tools
+python3
