@@ -1,2 +1,91 @@
-# nightbase
-A base Linux for astronomy boxes, based on Debian
+# Nightbase
+
+A base Linux for astronomy boxes, based on Debian.
+
+> **Status: in development. Nightbase has never been booted on any hardware.**
+> There is no image to download and none is published. Nothing here has been
+> run on a real box: every statement about a box's hardware below comes from
+> other people's notes and is unverified by this project. Do not try to put
+> this on a box you rely on.
+
+Nightbase is a plain Debian 13 ("trixie") system for small astronomy computers
+such as the ZWO ASIAIR Plus. It runs no astronomy application of its own. It
+brings up the box's hardware and describes it in documented, stable places,
+so that anyone can put their own software on top: a shell script, Python,
+INDI, or a full application such as [SkyCtl](https://github.com/skyctl-space/skyctl)
+(whose image, `skyctl-os`, is planned as one such layer). **Nightbase never
+knows which application runs on it.**
+
+The first box is the **ZWO ASIAIR Plus built on the Rockchip RK3568**
+(`boxes/asiair-plus-rk3568/`). The Raspberry Pi CM4 version of the ASIAIR
+Plus is not supported: every route onto it found so far needs the case opened,
+and Nightbase's rule is that no step may open a box or set a jumper.
+
+## Credits
+
+Nightbase builds on the work of **Joey Troy** ([@joeytroy](https://github.com/joeytroy))
+and **OpenAstro** ([github.com/open-astro](https://github.com/open-astro),
+[openastro.net](https://www.openastro.net/)), who did a great job of opening up
+the ASIAIR Plus: the hardware inventory, the recovered device tree, the
+mainline kernel bring-up, Bluetooth, the backup and recovery procedures, all in
+[open-astro/araos-zwo-asiair-plus-rk3568](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568)
+(GPL-2.0). His YouTube channel, [JT Astro](https://www.youtube.com/@JTAstro),
+is well worth watching. Nightbase reads that project's documentation as a
+source of hardware facts and reimplements what it needs; it copies none of
+its code into MIT files. Nightbase is an independent project: OpenAstro and
+Joey Troy do not endorse it and are not responsible for it. If you want a
+working system on your ASIAIR Plus today, use theirs.
+
+## What the base gives you
+
+| Piece | Where | Status |
+|---|---|---|
+| Debian 13 root file system, built in CI from a pinned `snapshot.debian.org` date, with a pinned kernel (by SHA-256) | `build/`, `boxes/<box>/pins.env` | builds in CI; never booted |
+| A box description for programs: ports, LEDs, buzzer, button, radio, data partition | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | written; the hardware facts are unverified |
+| 12 V power ports: named links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, and a boot-state service reading `/etc/nightbase/power.toml` | `rootfs/` | **all ports off by default**; tested against a fake sysfs only |
+| First boot: Wi-Fi and Bluetooth firmware from **your own backup**, through a "seed" written to the box by an installer | `rootfs/`, `docs/seed-format.md` | tested against fake files only |
+| A data partition: ext4, label `data`, mounted at `/srv/data` (formatted only when you asked for it) | `rootfs/`, `docs/data-partition.md` | tested against fakes only |
+| A hotspot (`10.42.0.1/24`, DHCP, no routing) whose name and password come from the seed; Ethernet by DHCP; `<hostname>.local` | `rootfs/` | no hotspot exists until you give it a name and password |
+| SSH with **no default password**: one user, `astro`, locked until the seed gives a password hash or a key | `rootfs/` | per-unit host keys made at first boot |
+| A check that fails the build if any ZWO or Broadcom file is in the repository or the image | `build/check-forbidden.py` | runs in CI |
+
+Not there yet: the device tree and the boot image for the ASIAIR Plus's `boot`
+partition, the installer (that is SkyCtl Imager, a separate project), the
+image bundle and layer tool, Bluetooth bring-up details, LEDs, buzzer and
+button services. See `docs/roadmap.md`.
+
+## Never in this repository or its images
+
+No file from ZWO (kernel, modules, U-Boot, loader, the ASIAIR software) and no
+Broadcom firmware (`fw_bcm43456c5_ag.bin`, `nvram_ap6256.txt`,
+`BCM4345C5.hcd` or anything else under `brcm/`). The box needs three Broadcom
+firmware files for Wi-Fi and Bluetooth; they are not in linux-firmware, so
+they come from **the user's own backup of their own box**, at first boot,
+through the seed. `build/check-forbidden.py` enforces this on every pull
+request and on every image built.
+
+## Building
+
+The root file system builds on an arm64 Linux machine with Docker (GitHub's
+`ubuntu-24.04-arm` runners, or a Mac with Apple silicon through Colima):
+
+```sh
+build/build-rootfs.sh asiair-plus-rk3568 out/
+```
+
+See `docs/building.md`. The tests need Python 3.11 or later and nothing else:
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 build/check-forbidden.py --tree .
+```
+
+## Licences
+
+- Build scripts, tools, schema and documentation: **MIT** (`LICENSE`).
+- `kernel/` and `boxes/*/dts/`: **GPL-2.0**, each folder with its own
+  `LICENSE`. Device trees and kernel patches go there and nowhere else.
+- A built image is an aggregate: each Debian package and the kernel keep their
+  own licences, and each build lists its packages and the sources it used.
+
+See `NOTICE.md`.
