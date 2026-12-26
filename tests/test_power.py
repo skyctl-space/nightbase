@@ -43,7 +43,7 @@ class PowerTests(unittest.TestCase):
             self.assertEqual(os.path.realpath(ports[pid].chip()), os.path.realpath(chip))
 
     def test_boot_apply_turns_every_port_off_by_default(self):
-        self.root.write("/etc/nightbase/power.toml", "")  # an empty file: all off
+        self.root.write("/etc/nightbase/power/power.toml", "")  # an empty file: all off
         self.assertEqual(power.boot_apply(power.ports()), 0)
         for pid, chip in self.chips.items():
             self.assertEqual(self.root.channel(chip)["enable"], 0, pid)
@@ -63,7 +63,7 @@ class PowerTests(unittest.TestCase):
             self.assertEqual(os.path.realpath(link), os.path.realpath(os.path.join(chip, "pwm0")))
 
     def test_boot_states_from_the_config(self):
-        self.root.write("/etc/nightbase/power.toml", '[boot]\ndc1 = "on"\ndc2 = 40\ndc3 = "off"\n')
+        self.root.write("/etc/nightbase/power/power.toml", '[boot]\ndc1 = "on"\ndc2 = 40\ndc3 = "off"\n')
         self.assertEqual(power.boot_apply(power.ports()), 0)
         self.assertEqual(self.root.channel(self.chips["dc1"]), {"period": PERIOD, "duty_cycle": PERIOD, "enable": 1})
         self.assertEqual(self.root.channel(self.chips["dc2"]), {"period": PERIOD, "duty_cycle": PERIOD * 40 // 100, "enable": 1})
@@ -71,12 +71,12 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(self.root.channel(self.chips["dc4"])["enable"], 0)
 
     def test_a_bad_config_keeps_ports_off(self):
-        self.root.write("/etc/nightbase/power.toml", "[boot\ndc1 = on\n")
+        self.root.write("/etc/nightbase/power/power.toml", "[boot\ndc1 = on\n")
         self.assertEqual(power.boot_apply(power.ports()), 0)
         self.assertEqual(self.root.channel(self.chips["dc1"])["enable"], 0)
 
     def test_bad_values_are_kept_off_and_others_still_apply(self):
-        self.root.write("/etc/nightbase/power.toml", '[boot]\ndc1 = 250\ndc2 = true\ndc9 = "on"\ndc3 = "on"\n')
+        self.root.write("/etc/nightbase/power/power.toml", '[boot]\ndc1 = 250\ndc2 = true\ndc9 = "on"\ndc3 = "on"\n')
         states, problems = power.read_boot_states(power.ports())
         self.assertEqual(states, {"dc1": 0, "dc2": 0, "dc3": 100, "dc4": 0})
         self.assertEqual(len(problems), 3)
@@ -140,12 +140,62 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(self.cli("boot", "dc3", "30")[0], 0)
         code, out, _ = self.cli("boot", "--json")
         self.assertEqual(json.loads(out), {"dc1": 0, "dc2": 100, "dc3": 30, "dc4": 0})
-        self.assertIn('dc2 = "on"', self.root.read("/etc/nightbase/power.toml"))
+        self.assertIn('dc2 = "on"', self.root.read("/etc/nightbase/power/power.toml"))
+
+    def test_a_rewrite_keeps_group_and_mode_and_leaves_no_temp_file(self):
+        path = self.root.write("/etc/nightbase/power/power.toml", '[boot]\ndc1 = "off"\n', 0o664)
+        os.chmod(path, 0o664)
+        other = [g for g in os.getgroups() if g != os.stat(path).st_gid]
+        if other:
+            os.chown(path, -1, other[0])
+        before = os.stat(path)
+        self.assertEqual(self.cli("boot", "dc2", "on")[0], 0)
+        after = os.stat(path)
+        self.assertEqual((after.st_mode & 0o7777, after.st_gid, after.st_uid), (0o664, before.st_gid, before.st_uid))
+        self.assertIn('dc2 = "on"', self.root.read("/etc/nightbase/power/power.toml"))
+        self.assertEqual(os.listdir(os.path.dirname(path)), ["power.toml"])
+
+    def test_a_rewrite_restores_a_mode_that_was_narrowed(self):
+        path = self.root.write("/etc/nightbase/power/power.toml", "[boot]\n", 0o600)
+        self.assertEqual(self.cli("boot", "dc1", "on")[0], 0)
+        self.assertEqual(os.stat(path).st_mode & 0o7777, 0o664)
+
+    def test_a_new_file_is_0664_even_under_a_strict_umask(self):
+        old = os.umask(0o077)
+        try:
+            self.assertEqual(self.cli("boot", "dc1", "on")[0], 0)
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(self.root.p("/etc/nightbase/power/power.toml")).st_mode & 0o7777, 0o664)
+
+    def test_the_old_path_still_reads(self):
+        self.root.write("/etc/nightbase/power.toml", '[boot]\ndc3 = "on"\n')
+        states, problems = power.read_boot_states(power.ports())
+        self.assertEqual((states["dc3"], problems), (100, []))
+
+    def test_a_file_broken_by_a_group_member_leaves_every_port_off(self):
+        self.root.write("/etc/nightbase/power/power.toml", "dc1 = on\n[boot\n", 0o664)
+        self.assertEqual(power.boot_apply(power.ports()), 0)
+        for pid, chip in self.chips.items():
+            self.assertEqual(self.root.channel(chip)["enable"], 0, pid)
+
+    def test_the_layout_gives_the_group_the_file_and_one_directory_only(self):
+        with open(os.path.join(helpers.REPO, "rootfs/usr/lib/tmpfiles.d/nightbase.conf")) as f:
+            tmpfiles = f.read().split("\n")
+        self.assertIn("d /etc/nightbase/power 2775 root power -", tmpfiles)
+        self.assertIn("z /etc/nightbase/power/power.toml 0664 root power -", tmpfiles)
+        for line in tmpfiles:
+            parts = line.split()
+            if len(parts) > 1 and parts[1].startswith("/etc/nightbase"):
+                self.assertTrue(parts[1].startswith("/etc/nightbase/power"), line)
+        etc = os.path.join(helpers.BOXES, "asiair-plus-rk3568", "rootfs", "etc", "nightbase")
+        self.assertTrue(os.path.islink(os.path.join(etc, "power.toml")))
+        self.assertEqual(os.path.realpath(os.path.join(etc, "power.toml")), os.path.realpath(os.path.join(etc, "power", "power.toml")))
 
     def test_the_shipped_config_is_all_off(self):
-        path = os.path.join(helpers.BOXES, "asiair-plus-rk3568", "rootfs", "etc", "nightbase", "power.toml")
+        path = os.path.join(helpers.BOXES, "asiair-plus-rk3568", "rootfs", "etc", "nightbase", "power", "power.toml")
         with open(path) as f:
-            self.root.write("/etc/nightbase/power.toml", f.read())
+            self.root.write("/etc/nightbase/power/power.toml", f.read())
         states, problems = power.read_boot_states(power.ports())
         self.assertEqual(problems, [])
         self.assertEqual(set(states.values()), {0})
