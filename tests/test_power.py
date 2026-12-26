@@ -16,6 +16,7 @@ PERIOD = 10_000_000
 
 class PowerTests(unittest.TestCase):
     def setUp(self):
+        power.CHIP_WAIT_S = 0.2
         self.root = FakeRoot()
         # Probe order differs from port order, and an unrelated PWM chip sits in between.
         self.chips = {

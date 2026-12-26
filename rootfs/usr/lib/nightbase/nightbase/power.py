@@ -37,6 +37,8 @@ POWER_TOML = ETC_DIR + "/power.toml"
 LINK_DIR = RUN_DIR + "/power"
 GROUP = "power"
 EXPORT_WAIT_S = 2.0
+# pwm-gpio is a module in Armbian's kernel: its chips may appear a moment after udev starts.
+CHIP_WAIT_S = 10.0
 
 
 class PowerError(Exception):
@@ -245,6 +247,9 @@ def boot_apply(all_ports):
     states, problems = read_boot_states(all_ports)
     for msg in problems:
         log(msg)
+    deadline = time.monotonic() + CHIP_WAIT_S
+    while any(p.chip() is None for p in all_ports) and time.monotonic() < deadline:
+        time.sleep(0.2)
     failures = 0
     for p in all_ports:
         try:
