@@ -15,7 +15,7 @@ Usage:
   nightbase-power PORT on | off
   nightbase-power PORT duty PERCENT          0 to 100 (ports that can dim)
   nightbase-power boot [--json]              the boot states
-  nightbase-power boot PORT off|on|PERCENT   set a port's boot state (root)
+  nightbase-power boot PORT off|on|PERCENT   set a port's boot state (root or group power)
   nightbase-power boot-apply                 what the boot service runs (root)
 """
 
@@ -33,7 +33,14 @@ except ImportError:  # Python < 3.11: reading power.toml is not possible
 
 from nightbase.common import ETC_DIR, RUN_DIR, load_box, log, path_of, write_atomic
 
-POWER_TOML = ETC_DIR + "/power.toml"
+# The boot states live in a directory of their own, so that the group 'power' can
+# replace the file (a rename needs write access to the directory) without being
+# able to touch anything else in /etc/nightbase. /etc/nightbase/power.toml is a
+# link to it, for everything that knew the old path.
+POWER_DIR = ETC_DIR + "/power"
+POWER_TOML = POWER_DIR + "/power.toml"
+POWER_TOML_LEGACY = ETC_DIR + "/power.toml"
+POWER_MODE = 0o664
 LINK_DIR = RUN_DIR + "/power"
 GROUP = "power"
 EXPORT_WAIT_S = 2.0
@@ -179,6 +186,8 @@ def read_boot_states(all_ports):
     states = {p.id: 0 for p in all_ports}
     path = path_of(POWER_TOML)
     if not os.path.exists(path):
+        path = path_of(POWER_TOML_LEGACY)  # a regular file from before the directory existed
+    if not os.path.exists(path):
         return states, []
     if tomllib is None:
         return states, ["Python 3.11 or later is needed to read %s; every port stays off" % POWER_TOML]
@@ -216,6 +225,27 @@ def render_boot_states(all_ports, states):
         text = "\"off\"" if v == 0 else "\"on\"" if v == 100 else str(v)
         lines.append("%s = %s" % (p.id, text))
     return "\n".join(lines) + "\n"
+
+
+def write_boot_file(text):
+    """Replace power.toml atomically, keeping its group and mode (0664, group power).
+
+    Root also keeps the owner. A member of the group cannot give a file away, so
+    the new file is owned by that member, with the group and mode of the old one.
+    A file that does not exist yet gets the group of the directory (setgid) or
+    'power', and mode 0664.
+    """
+    path = path_of(POWER_TOML)
+    uid = gid = None
+    try:
+        st = os.stat(path)
+        uid, gid = st.st_uid, st.st_gid
+    except FileNotFoundError:
+        try:
+            gid = grp.getgrnam(GROUP).gr_gid
+        except KeyError:
+            gid = None
+    write_atomic(path, text, POWER_MODE, uid, gid)
 
 
 def set_permissions(channel_dir):
@@ -354,7 +384,7 @@ def _boot(all_ports, args, as_json):
         raise PowerError("usage: nightbase-power boot PORT off|on|PERCENT")
     port = find(args[0], all_ports)
     states[port.id] = parse_state(args[1], port)
-    write_atomic(path_of(POWER_TOML), render_boot_states(all_ports, states))
+    write_boot_file(render_boot_states(all_ports, states))
     return 0
 
 

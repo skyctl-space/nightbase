@@ -3,7 +3,7 @@
 Description=Nightbase 12 V ports: links, permissions and boot state (default all off)
 Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/power.md
 DefaultDependencies=no
-After=systemd-udev-trigger.service systemd-sysusers.service systemd-tmpfiles-setup-dev.service
+After=systemd-udev-trigger.service systemd-sysusers.service systemd-tmpfiles-setup-dev.service systemd-tmpfiles-setup.service
 Before=sysinit.target shutdown.target
 Conflicts=shutdown.target
 

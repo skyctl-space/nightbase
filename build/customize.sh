@@ -74,6 +74,10 @@ for g in $GROUPS_WANTED; do
     if in_root getent group "$g" >/dev/null; then GROUPS_FOUND="$GROUPS_FOUND${GROUPS_FOUND:+,}$g"; fi
 done
 in_root useradd --create-home --shell /bin/bash --groups "$GROUPS_FOUND" --comment "Nightbase user" astro
+# power.toml: the tar above strips group write; the group exists now (sysusers).
+in_root chgrp power /etc/nightbase/power /etc/nightbase/power/power.toml
+in_root chmod 2775 /etc/nightbase/power
+in_root chmod 0664 /etc/nightbase/power/power.toml
 in_root passwd --lock astro >/dev/null
 in_root passwd --lock root >/dev/null
 
@@ -94,6 +98,9 @@ in_root systemd-analyze verify --man=no \
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
+test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power/power.toml)" = "root:power 664" || { echo "power.toml: wrong owner or mode" >&2; exit 1; }
+test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power)" = "root:power 2775" || { echo "/etc/nightbase/power: wrong owner or mode" >&2; exit 1; }
+test "$(in_root stat -c '%U:%G %a' /etc/nightbase)" = "root:root 755" || { echo "/etc/nightbase is not root-only" >&2; exit 1; }
 test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }
 test -d "$R/lib/modules/$KERNEL_VERSION" || { echo "kernel modules missing" >&2; exit 1; }
 

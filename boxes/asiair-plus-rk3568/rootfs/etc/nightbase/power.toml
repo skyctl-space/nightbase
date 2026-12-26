@@ -1,9 +1,1 @@
-# Nightbase: the state of each 12 V port at power-on.
-# "off" (the default), "on", or a duty in percent (0 to 100) for a port that can dim.
-# Applied by nightbase-power.service; change it with: nightbase-power boot PORT off|on|PERCENT
-
-[boot]
-dc1 = "off"
-dc2 = "off"
-dc3 = "off"
-dc4 = "off"
+power/power.toml

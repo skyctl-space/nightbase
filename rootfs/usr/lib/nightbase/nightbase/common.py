@@ -53,8 +53,13 @@ class Runner:
         os.execvp(argv[0], argv)
 
 
-def write_atomic(path, data, mode=0o644):
-    """Write a file (bytes or str) through a temporary file and a rename."""
+def write_atomic(path, data, mode=0o644, uid=None, gid=None):
+    """Write a file (bytes or str) through a temporary file and a rename.
+
+    uid and gid, when given, are set on the new file before the rename (a user
+    who is not root cannot give a file away: a refused uid is skipped, the
+    group is still set when the user is a member of it).
+    """
     if isinstance(data, str):
         data = data.encode()
     d = os.path.dirname(path)
@@ -66,5 +71,16 @@ def write_atomic(path, data, mode=0o644):
         os.fsync(fd)
     finally:
         os.close(fd)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    try:
+        if uid is not None or gid is not None:
+            try:
+                os.chown(tmp, -1 if uid is None else uid, -1 if gid is None else gid)
+            except PermissionError:
+                if gid is not None:
+                    os.chown(tmp, -1, gid)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
