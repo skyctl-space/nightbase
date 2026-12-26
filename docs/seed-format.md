@@ -1,0 +1,98 @@
+# The first-boot seed
+
+The published image holds no firmware and no personal settings. An installer
+(SkyCtl Imager, or a person with `nightbase-seed make` on Linux) packs both
+into a small **seed** and writes it **raw** to the box's seed partition
+(`seed.partlabel` in `box.json`; `swap` on the ASIAIR Plus). No file system
+code is needed on the computer that writes it.
+
+At first boot, `nightbase-seed.service` (before NetworkManager, Bluetooth and
+SSH) reads it once, installs what it holds, overwrites it with zeros (it held
+a password hash and the hotspot key) and turns the partition back into what it
+was for (`after_use`: `mkswap` on the ASIAIR Plus). The result is recorded in
+`/var/lib/nightbase/seed.json` (no secrets in it); the service does not run
+again while that file exists.
+
+**Not verified on hardware.** Tested against fake partitions only.
+
+## Where the firmware comes from
+
+The ASIAIR Plus needs three Broadcom files for Wi-Fi and Bluetooth that are
+not in linux-firmware and that Nightbase may not distribute. They are in the
+stock system's root file system on the user's own box, so the installer reads
+them **from the user's own backup** of that box and puts them in the seed.
+`box.json` lists them (`firmware`: the name in the seed, where they are
+installed, whether they are required). On the ASIAIR Plus none is required:
+without them the box has Ethernet but no Wi-Fi or Bluetooth.
+
+## Layout
+
+All integers little-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 16 | magic `NIGHTBASE-SEED\0\0` |
+| 16 | 4 | format version, `1` |
+| 20 | 4 | flags, `0` |
+| 24 | 8 | payload length in bytes (at most 16 MiB) |
+| 32 | 32 | SHA-256 of the payload |
+| 64 | 4032 | zeros |
+| 4096 | length | payload: an uncompressed POSIX tar |
+
+A partition without the magic has no seed: nothing is changed (the stock
+swap signature, for example, is left alone). A seed whose checksum does not
+match is refused and **left as it is**, so it can be written again; the state
+file says `invalid`.
+
+## Payload members
+
+Only regular files; anything else, or any other name, refuses the whole seed.
+
+| Member | |
+|---|---|
+| `settings.json` | required, below |
+| `firmware/<seed_name>` | one per file in `box.json`'s `firmware` list, optional unless `required` |
+
+## settings.json
+
+```json
+{
+  "format": 1,
+  "box": "asiair-plus-rk3568",
+  "hostname": "nightbase",
+  "timezone": "Europe/Madrid",
+  "login": {
+    "password_hash": "$y$...",
+    "authorized_keys": ["ssh-ed25519 AAAA... me@laptop"]
+  },
+  "hotspot": {"ssid": "...", "psk": "...", "country": "ES", "band": "a", "channel": 36},
+  "data": {"format": true}
+}
+```
+
+| Field | Rule | Effect |
+|---|---|---|
+| `format` | `1` | |
+| `box` | must equal the box's id | a seed for another box is refused |
+| `hostname` | lower-case letters, digits, `-`, at most 63 | `/etc/hostname`, `/etc/hosts`; the box answers at `<hostname>.local` |
+| `timezone` | a zone name | `/etc/localtime`; default UTC |
+| `login.password_hash` | a crypt(3) hash (`$y$` yescrypt or `$6$` SHA-512). **A plain password is refused.** | password of the user `astro` (console, SSH, sudo) |
+| `login.authorized_keys` | OpenSSH public key lines | `~astro/.ssh/authorized_keys` |
+| `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters, `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
+| `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
+
+Without `login`, the user `astro` stays locked: there is no default password.
+Without `hotspot`, there is no hotspot.
+
+## Making one
+
+```sh
+mkpasswd -m yescrypt          # prints the hash for login.password_hash
+nightbase-seed make --box boxes/asiair-plus-rk3568/box.json \
+    --settings settings.json --firmware-dir ./from-my-backup -o seed.bin
+nightbase-seed show seed.bin  # names and sizes, never the content
+```
+
+`seed.bin` holds secrets: keep it private and delete it after writing it.
+`nightbase-seed make` is the reference implementation (`rootfs/usr/lib/nightbase/nightbase/seed.py`);
+its output is deterministic for the same inputs.

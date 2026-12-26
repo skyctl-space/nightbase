@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: MIT
+"""The first-boot seed: the user's own firmware and settings, written raw to a
+partition by an installer, read once at first boot. Format: docs/seed-format.md.
+
+Usage:
+  nightbase-seed apply                 first boot (root; nightbase-seed.service)
+  nightbase-seed make --box BOX.json --settings SETTINGS.json
+                      [--firmware-dir DIR] -o SEED.bin
+  nightbase-seed show SEED.bin         header and member names (never secrets)
+
+The published image carries no firmware: the Wi-Fi and Bluetooth files come
+from the user's backup of their own box, through this seed.
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import pwd
+import re
+import struct
+import sys
+import tarfile
+import time
+
+from nightbase.common import ETC_DIR, LOGIN_USER, STATE_DIR, Runner, load_box, log, path_of, write_atomic
+
+MAGIC = b"NIGHTBASE-SEED\x00\x00"  # 16 bytes
+HEADER_SIZE = 4096
+FORMAT_VERSION = 1
+MAX_PAYLOAD = 16 * 1024 * 1024
+MAX_MEMBER = 4 * 1024 * 1024
+_HEADER = struct.Struct("<16sII Q 32s")  # magic, version, flags, payload length, sha256
+
+STATE_FILE = STATE_DIR + "/seed.json"
+DATA_REQUEST = STATE_DIR + "/data-format-requested"
+HOTSPOT_PROFILE = "/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection"
+COUNTRY_FILE = ETC_DIR + "/network.d/country"
+WAIT_FOR_DEVICE_S = 10.0
+
+MODULES_FOR = {"wifi": "brcmfmac", "bluetooth": "hci_uart"}
+
+HASH_RE = re.compile(r"^\$(y|gy|7|2b|6|5)\$[A-Za-z0-9./$=,+-]{8,200}$")
+HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+KEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]{16,4096}( [^\n\r]{0,200})?$")
+TZ_RE = re.compile(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$")
+
+
+class SeedError(Exception):
+    pass
+
+
+# -- format -----------------------------------------------------------------------
+
+
+def pack(payload):
+    if len(payload) > MAX_PAYLOAD:
+        raise SeedError("payload too large")
+    header = _HEADER.pack(MAGIC, FORMAT_VERSION, 0, len(payload), hashlib.sha256(payload).digest())
+    return header.ljust(HEADER_SIZE, b"\0") + payload
+
+
+def read_header(f):
+    """Return (version, length, digest) or None when there is no seed."""
+    raw = f.read(HEADER_SIZE)
+    if len(raw) < _HEADER.size or raw[:16] != MAGIC:
+        return None
+    magic, version, flags, length, digest = _HEADER.unpack_from(raw)
+    if version != FORMAT_VERSION:
+        raise SeedError("seed format %d is not supported (this system reads %d)" % (version, FORMAT_VERSION))
+    if flags != 0:
+        raise SeedError("seed flags %#x are not supported" % flags)
+    if length > MAX_PAYLOAD:
+        raise SeedError("seed payload of %d bytes is too large" % length)
+    return version, length, digest
+
+
+def read_payload(f, length, digest):
+    payload = f.read(length)
+    if len(payload) != length or hashlib.sha256(payload).digest() != digest:
+        raise SeedError("seed checksum does not match (incomplete or damaged write)")
+    return payload
+
+
+def unpack_members(payload, box):
+    """Return {'settings': dict, 'firmware': {seed_name: bytes}}; refuse anything unexpected."""
+    allowed_fw = {f["seed_name"] for f in box.get("firmware", [])}
+    settings = None
+    firmware = {}
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as tf:
+        for m in tf.getmembers():
+            name = m.name[2:] if m.name.startswith("./") else m.name
+            if not m.isfile():
+                raise SeedError("seed member %r is not a regular file" % name)
+            if m.size > MAX_MEMBER:
+                raise SeedError("seed member %r is too large" % name)
+            data = tf.extractfile(m).read()
+            if name == "settings.json":
+                try:
+                    settings = json.loads(data.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as e:
+                    raise SeedError("settings.json is not valid JSON: %s" % e)
+            elif name.startswith("firmware/") and name[len("firmware/"):] in allowed_fw:
+                firmware[name[len("firmware/"):]] = data
+            else:
+                raise SeedError("unexpected seed member %r" % name)
+    if settings is None:
+        raise SeedError("seed has no settings.json")
+    return {"settings": validate_settings(settings, box), "firmware": firmware}
+
+
+def validate_settings(s, box):
+    if not isinstance(s, dict):
+        raise SeedError("settings.json must be an object")
+    known = {"format", "box", "hostname", "timezone", "login", "hotspot", "data"}
+    extra = set(s) - known
+    if extra:
+        raise SeedError("unknown settings: %s" % ", ".join(sorted(extra)))
+    if s.get("format") != 1:
+        raise SeedError("settings format must be 1")
+    if s.get("box") != box["id"]:
+        raise SeedError("this seed is for box %r, not %r" % (s.get("box"), box["id"]))
+    if "hostname" in s and not (isinstance(s["hostname"], str) and HOSTNAME_RE.match(s["hostname"])):
+        raise SeedError("hostname: lower-case letters, digits and '-', at most 63")
+    if "timezone" in s and not (isinstance(s["timezone"], str) and TZ_RE.match(s["timezone"])):
+        raise SeedError("timezone: a name such as Europe/Madrid")
+    login = s.get("login", {})
+    if not isinstance(login, dict) or set(login) - {"password_hash", "authorized_keys"}:
+        raise SeedError("login: only password_hash and authorized_keys")
+    if "password_hash" in login and not (isinstance(login["password_hash"], str) and HASH_RE.match(login["password_hash"])):
+        raise SeedError("login.password_hash must be a crypt(3) hash (yescrypt $y$ or SHA-512 $6$), never a plain password")
+    keys = login.get("authorized_keys", [])
+    if not isinstance(keys, list) or len(keys) > 32 or not all(isinstance(k, str) and KEY_RE.match(k) for k in keys):
+        raise SeedError("login.authorized_keys: a list of OpenSSH public key lines")
+    hs = s.get("hotspot")
+    if hs is not None:
+        if not isinstance(hs, dict) or set(hs) - {"ssid", "psk", "country", "band", "channel"}:
+            raise SeedError("hotspot: ssid, psk, country, band, channel")
+        ssid, psk = hs.get("ssid"), hs.get("psk")
+        if not (isinstance(ssid, str) and 1 <= len(ssid.encode("utf-8")) <= 32 and _keyfile_safe(ssid)):
+            raise SeedError("hotspot.ssid: 1 to 32 bytes, no control characters or backslash")
+        if not (isinstance(psk, str) and 8 <= len(psk) <= 63 and all(0x20 <= ord(c) < 0x7F for c in psk) and "\\" not in psk):
+            raise SeedError("hotspot.psk: 8 to 63 printable ASCII characters, no backslash")
+        if not (isinstance(hs.get("country"), str) and COUNTRY_RE.match(hs["country"])):
+            raise SeedError("hotspot.country: two capital letters (ISO 3166), needed for the radio's legal channels")
+        bands = box.get("radio", {}).get("hotspot_bands", ["bg"])
+        if hs.get("band", bands[0]) not in bands:
+            raise SeedError("hotspot.band: one of %s" % ", ".join(bands))
+        ch = hs.get("channel")
+        if ch is not None and not (isinstance(ch, int) and not isinstance(ch, bool) and 1 <= ch <= 196):
+            raise SeedError("hotspot.channel: a channel number")
+    data = s.get("data", {})
+    if not isinstance(data, dict) or set(data) - {"format"} or not isinstance(data.get("format", False), bool):
+        raise SeedError("data: only {\"format\": true|false}")
+    return s
+
+
+def _keyfile_safe(text):
+    return all(ord(c) >= 0x20 and c not in "\\\x7f" for c in text) and text == text.strip()
+
+
+# -- applying -------------------------------------------------------------------
+
+
+def render_hotspot(hs, box):
+    band = hs.get("band", box.get("radio", {}).get("hotspot_bands", ["bg"])[0])
+    channel = hs.get("channel", 36 if band == "a" else 6)
+    iface = box["radio"]["wifi_interface"]
+    return "\n".join([
+        "# Nightbase hotspot, written once by the first-boot seed.",
+        "# Started by nightbase-hotspot.service, never by NetworkManager on its own.",
+        "[connection]",
+        "id=nightbase-hotspot",
+        "uuid=8c0e6c5e-4c8e-4e55-9d2b-6e6967687462",
+        "type=wifi",
+        "interface-name=%s" % iface,
+        "autoconnect=false",
+        "",
+        "[wifi]",
+        "mode=ap",
+        "ssid=%s" % hs["ssid"],
+        "band=%s" % band,
+        "channel=%d" % channel,
+        "",
+        "[wifi-security]",
+        "key-mgmt=wpa-psk",
+        "proto=rsn",
+        "pairwise=ccmp",
+        "group=ccmp",
+        "psk=%s" % hs["psk"],
+        "",
+        "[ipv4]",
+        "method=manual",
+        "address1=10.42.0.1/24",
+        "never-default=true",
+        "",
+        "[ipv6]",
+        "method=disabled",
+        "",
+    ])
+
+
+def install_firmware(box, firmware):
+    installed = []
+    for f in box.get("firmware", []):
+        data = firmware.get(f["seed_name"])
+        if data is None:
+            if f["required"]:
+                raise SeedError("required firmware %s is missing from the seed" % f["seed_name"])
+            continue
+        for target in f["install_as"]:
+            write_atomic(path_of("/usr/lib/firmware/" + target), data, 0o644)
+        installed.append({"name": f["seed_name"], "for": f["for"], "sha256": hashlib.sha256(data).hexdigest()})
+    return installed
+
+
+def apply_settings(s, box, runner):
+    applied = []
+    if "hostname" in s:
+        name = s["hostname"]
+        write_atomic(path_of("/etc/hostname"), name + "\n")
+        hosts = path_of("/etc/hosts")
+        lines = []
+        if os.path.exists(hosts):
+            with open(hosts) as f:
+                lines = [l for l in f.read().splitlines() if not l.startswith("127.0.1.1")]
+        lines.append("127.0.1.1\t%s" % name)
+        write_atomic(hosts, "\n".join(lines) + "\n")
+        runner.run(["hostname", name], check=False)
+        applied.append("hostname")
+    if "timezone" in s:
+        zone = path_of("/usr/share/zoneinfo/" + s["timezone"])
+        if os.path.exists(zone):
+            lt = path_of("/etc/localtime")
+            if os.path.lexists(lt):
+                os.unlink(lt)
+            os.symlink("/usr/share/zoneinfo/" + s["timezone"], lt)
+            write_atomic(path_of("/etc/timezone"), s["timezone"] + "\n")
+            applied.append("timezone")
+        else:
+            log("unknown time zone %s, kept UTC" % s["timezone"])
+    login = s.get("login", {})
+    if "password_hash" in login:
+        runner.run(["chpasswd", "--encrypted"], input="%s:%s\n" % (LOGIN_USER, login["password_hash"]))
+        applied.append("password")
+    if login.get("authorized_keys"):
+        home = "/home/" + LOGIN_USER
+        ssh_dir = path_of(home + "/.ssh")
+        os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+        keys = path_of(home + "/.ssh/authorized_keys")
+        write_atomic(keys, "\n".join(login["authorized_keys"]) + "\n", 0o600)
+        try:
+            pw = pwd.getpwnam(LOGIN_USER)
+            if path_of("/") == "/":
+                os.chown(ssh_dir, pw.pw_uid, pw.pw_gid)
+                os.chown(keys, pw.pw_uid, pw.pw_gid)
+        except KeyError:
+            log("user %s does not exist; authorized_keys left owned by root" % LOGIN_USER)
+        applied.append("authorized_keys")
+    if "hotspot" in s:
+        write_atomic(path_of(HOTSPOT_PROFILE), render_hotspot(s["hotspot"], box), 0o600)
+        write_atomic(path_of(COUNTRY_FILE), s["hotspot"]["country"] + "\n")
+        applied.append("hotspot")
+    if s.get("data", {}).get("format"):
+        write_atomic(path_of(DATA_REQUEST), "requested by the seed\n")
+        applied.append("data-format-request")
+    return applied
+
+
+def reload_modules(installed, runner):
+    for kind in sorted({f["for"] for f in installed}):
+        mod = MODULES_FOR.get(kind)
+        if mod and os.path.isdir(path_of("/sys/module/" + mod)):
+            runner.run(["modprobe", "-r", mod], check=False)
+            runner.run(["modprobe", mod], check=False)
+
+
+def retire_partition(dev, length, after_use, runner):
+    """Overwrite the seed (it held a password hash and the hotspot key), then make it swap."""
+    total = HEADER_SIZE + length
+    with open(dev, "r+b") as f:
+        left = total
+        while left > 0:
+            n = min(left, 1024 * 1024)
+            f.write(b"\0" * n)
+            left -= n
+        f.flush()
+        os.fsync(f.fileno())
+    if after_use == "mkswap":
+        runner.run(["mkswap", dev])
+        _, unit = runner.run(["systemd-escape", "--path", "--suffix=swap", dev], check=False)
+        if unit.strip():
+            runner.run(["systemctl", "--no-block", "start", unit.strip()], check=False)
+
+
+def wait_for(path, seconds):
+    deadline = time.monotonic() + seconds
+    while not os.path.exists(path):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def apply(runner=None, box=None):
+    runner = runner or Runner()
+    box = box or load_box()
+    dev_link = "/dev/disk/by-partlabel/" + box["seed"]["partlabel"]
+    dev = path_of(dev_link)
+    state = {"time": int(time.time()), "partition": dev_link}
+    if not wait_for(dev, WAIT_FOR_DEVICE_S):
+        state["status"] = "no-partition"
+        log("no seed partition %s; nothing to apply" % dev_link)
+        _save_state(state)
+        return 0
+    try:
+        with open(dev, "rb") as f:
+            hdr = read_header(f)
+            if hdr is None:
+                state["status"] = "none"
+                log("no seed on %s; the box keeps its defaults (no hotspot, login locked)" % dev_link)
+                _save_state(state)
+                return 0
+            _, length, digest = hdr
+            payload = read_payload(f, length, digest)
+        content = unpack_members(payload, box)
+    except SeedError as e:
+        # Leave the partition as it is, so the installer can write the seed again.
+        state["status"] = "invalid"
+        state["error"] = str(e)
+        log("seed refused: %s" % e)
+        _save_state(state)
+        return 1
+    installed = install_firmware(box, content["firmware"])
+    applied = apply_settings(content["settings"], box, runner)
+    retire_partition(dev, length, box["seed"]["after_use"], runner)
+    reload_modules(installed, runner)
+    state.update({"status": "applied", "firmware": installed, "settings": applied})
+    _save_state(state)
+    log("seed applied: firmware %s; settings %s" % (", ".join(f["name"] for f in installed) or "none", ", ".join(applied) or "none"))
+    return 0
+
+
+def _save_state(state):
+    write_atomic(path_of(STATE_FILE), json.dumps(state, indent=2, sort_keys=True) + "\n", 0o644)
+
+
+# -- making a seed (reference implementation for installers) ---------------------
+
+
+def make(box, settings, firmware_dir=None):
+    validate_settings(settings, box)
+    members = [("settings.json", (json.dumps(settings, indent=2, sort_keys=True) + "\n").encode())]
+    for f in box.get("firmware", []):
+        p = os.path.join(firmware_dir, f["seed_name"]) if firmware_dir else None
+        if p and os.path.isfile(p):
+            with open(p, "rb") as fh:
+                members.append(("firmware/" + f["seed_name"], fh.read()))
+        elif f["required"]:
+            raise SeedError("required firmware %s not found in %s" % (f["seed_name"], firmware_dir))
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+        for name, data in sorted(members):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o600
+            info.mtime = 0
+            tf.addfile(info, io.BytesIO(data))
+    return pack(buf.getvalue())
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="nightbase-seed", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("apply")
+    mk = sub.add_parser("make")
+    mk.add_argument("--box", required=True)
+    mk.add_argument("--settings", required=True)
+    mk.add_argument("--firmware-dir")
+    mk.add_argument("-o", "--output", required=True)
+    sh = sub.add_parser("show")
+    sh.add_argument("seed")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "apply":
+            return apply()
+        if args.cmd == "make":
+            with open(args.box) as f:
+                box = json.load(f)
+            with open(args.settings) as f:
+                settings = json.load(f)
+            data = make(box, settings, args.firmware_dir)
+            fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+            print("seed written: %s (%d bytes); it holds secrets, keep it private" % (args.output, len(data)))
+            return 0
+        with open(args.seed, "rb") as f:
+            hdr = read_header(f)
+            if hdr is None:
+                print("no seed (magic not found)")
+                return 1
+            version, length, digest = hdr
+            payload = read_payload(f, length, digest)
+        print("seed format %d, payload %d bytes, sha256 %s" % (version, length, digest.hex()))
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as tf:
+            for m in tf.getmembers():
+                print("  %s (%d bytes)" % (m.name, m.size))
+        return 0
+    except SeedError as e:
+        print("nightbase-seed: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

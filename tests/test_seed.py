@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: MIT
+"""The first-boot seed against fake partitions and fake firmware. Never run on hardware.
+
+The 'firmware' here is random bytes made at test time: no real firmware file
+is, or may ever be, in this repository.
+"""
+
+import hashlib
+import io
+import json
+import os
+import stat
+import tarfile
+import tempfile
+import unittest
+
+import helpers  # noqa: F401
+from fakes import FakeRoot, Recorder
+from nightbase import seed
+
+PART = "/dev/disk/by-partlabel/swap"
+HASH = "$y$j9T$abcdefghijklmnopqrstu.$ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk0123"
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam test"
+
+
+def settings(**over):
+    s = {
+        "format": 1,
+        "box": "asiair-plus-rk3568",
+        "hostname": "scope-1",
+        "login": {"password_hash": HASH, "authorized_keys": [KEY]},
+        "hotspot": {"ssid": "Test Scope", "psk": "correct horse", "country": "ES", "band": "a", "channel": 36},
+        "data": {"format": True},
+    }
+    s.update(over)
+    return s
+
+
+class SeedTests(unittest.TestCase):
+    def setUp(self):
+        self.root = FakeRoot()
+        self.box = self.root.box
+        self.fwdir = tempfile.mkdtemp(prefix="nightbase-fw-")
+        self.fw = {}
+        for f in self.box["firmware"]:
+            data = os.urandom(512)
+            self.fw[f["seed_name"]] = data
+            with open(os.path.join(self.fwdir, f["seed_name"]), "wb") as fh:
+                fh.write(data)
+
+    def tearDown(self):
+        self.root.close()
+        for name in os.listdir(self.fwdir):
+            os.unlink(os.path.join(self.fwdir, name))
+        os.rmdir(self.fwdir)
+
+    def write_partition(self, content, size=1024 * 1024):
+        self.root.write(PART, content.ljust(size, b"\xaa"))
+
+    def partition(self):
+        with open(self.root.p(PART), "rb") as f:
+            return f.read()
+
+    def test_round_trip_installs_firmware_and_settings_then_retires_the_seed(self):
+        blob = seed.make(self.box, settings(), self.fwdir)
+        self.write_partition(blob)
+        rec = Recorder({("systemd-escape",): (0, "dev-disk-by\\x2dpartlabel-swap.swap\n")})
+        self.assertEqual(seed.apply(rec, self.box), 0)
+
+        for f in self.box["firmware"]:
+            for target in f["install_as"]:
+                with open(self.root.p("/usr/lib/firmware/" + target), "rb") as fh:
+                    self.assertEqual(fh.read(), self.fw[f["seed_name"]])
+
+        self.assertEqual(self.root.read("/etc/hostname"), "scope-1\n")
+        self.assertIn("127.0.1.1\tscope-1", self.root.read("/etc/hosts"))
+        self.assertEqual(rec.ran("chpasswd", "--encrypted"), [["chpasswd", "--encrypted"]])
+        self.assertIn("astro:" + HASH, [i for i in rec.inputs if i][0])
+        self.assertEqual(self.root.read("/home/astro/.ssh/authorized_keys"), KEY + "\n")
+
+        profile = self.root.p(seed.HOTSPOT_PROFILE)
+        self.assertEqual(stat.S_IMODE(os.stat(profile).st_mode), 0o600)
+        text = self.root.read(seed.HOTSPOT_PROFILE)
+        self.assertIn("ssid=Test Scope", text)
+        self.assertIn("psk=correct horse", text)
+        self.assertIn("address1=10.42.0.1/24", text)
+        self.assertIn("autoconnect=false", text)
+        self.assertIn("interface-name=wlan0", text)
+        self.assertEqual(self.root.read(seed.COUNTRY_FILE), "ES\n")
+        self.assertTrue(self.root.exists(seed.DATA_REQUEST))
+
+        # The seed held a password hash and the hotspot key: it is overwritten, then made swap.
+        part = self.partition()
+        self.assertEqual(part[: len(blob)], b"\0" * len(blob))
+        self.assertEqual(rec.ran("mkswap"), [["mkswap", self.root.p(PART)]])
+        self.assertEqual(rec.ran("systemctl"), [["systemctl", "--no-block", "start", "dev-disk-by\\x2dpartlabel-swap.swap"]])
+
+        state = json.loads(self.root.read(seed.STATE_FILE))
+        self.assertEqual(state["status"], "applied")
+        self.assertNotIn(HASH, json.dumps(state))
+        self.assertNotIn("correct horse", json.dumps(state))
+        self.assertEqual(
+            {f["name"]: f["sha256"] for f in state["firmware"]},
+            {k: hashlib.sha256(v).hexdigest() for k, v in self.fw.items()},
+        )
+
+    def test_modules_already_loaded_are_reloaded_after_the_firmware_arrives(self):
+        os.makedirs(self.root.p("/sys/module/brcmfmac"))
+        self.write_partition(seed.make(self.box, settings(), self.fwdir))
+        rec = Recorder()
+        seed.apply(rec, self.box)
+        self.assertIn(["modprobe", "-r", "brcmfmac"], rec.calls)
+        self.assertIn(["modprobe", "brcmfmac"], rec.calls)
+        self.assertNotIn(["modprobe", "hci_uart"], rec.calls)
+
+    def test_no_seed_changes_nothing(self):
+        self.write_partition(b"")
+        before = self.partition()
+        rec = Recorder()
+        self.assertEqual(seed.apply(rec, self.box), 0)
+        self.assertEqual(self.partition(), before)
+        self.assertEqual(rec.calls, [])
+        self.assertEqual(json.loads(self.root.read(seed.STATE_FILE))["status"], "none")
+        self.assertFalse(self.root.exists(seed.HOTSPOT_PROFILE))
+
+    def test_no_partition_at_all(self):
+        old = seed.WAIT_FOR_DEVICE_S
+        seed.WAIT_FOR_DEVICE_S = 0.1
+        try:
+            self.assertEqual(seed.apply(Recorder(), self.box), 0)
+        finally:
+            seed.WAIT_FOR_DEVICE_S = old
+        self.assertEqual(json.loads(self.root.read(seed.STATE_FILE))["status"], "no-partition")
+
+    def test_a_damaged_seed_is_refused_and_left_for_a_rewrite(self):
+        blob = bytearray(seed.make(self.box, settings(), self.fwdir))
+        blob[seed.HEADER_SIZE + 10] ^= 0xFF
+        self.write_partition(bytes(blob))
+        before = self.partition()
+        rec = Recorder()
+        self.assertEqual(seed.apply(rec, self.box), 1)
+        self.assertEqual(self.partition(), before)
+        self.assertEqual(rec.calls, [])
+        state = json.loads(self.root.read(seed.STATE_FILE))
+        self.assertEqual(state["status"], "invalid")
+        self.assertIn("checksum", state["error"])
+
+    def test_a_seed_for_another_box_is_refused(self):
+        with self.assertRaises(seed.SeedError):
+            seed.make(self.box, settings(box="another-box"), self.fwdir)
+        payload = self._tar({"settings.json": json.dumps(settings(box="another-box")).encode()})
+        self.write_partition(seed.pack(payload))
+        self.assertEqual(seed.apply(Recorder(), self.box), 1)
+
+    def test_unexpected_members_are_refused(self):
+        for name in ["etc/shadow", "../escape", "firmware/other.bin", "firmware/../../etc/passwd"]:
+            payload = self._tar({"settings.json": json.dumps(settings()).encode(), name: b"x"})
+            with self.assertRaises(seed.SeedError, msg=name):
+                seed.unpack_members(payload, self.box)
+
+    def test_links_and_directories_are_refused(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            info = tarfile.TarInfo("settings.json")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/shadow"
+            tf.addfile(info)
+        with self.assertRaises(seed.SeedError):
+            seed.unpack_members(buf.getvalue(), self.box)
+
+    def test_settings_validation(self):
+        bad = [
+            settings(login={"password_hash": "hunter22"}),
+            settings(login={"password": "x"}),
+            settings(hostname="Bad_Name"),
+            settings(hotspot={"ssid": "x", "psk": "short", "country": "ES"}),
+            settings(hotspot={"ssid": "x", "psk": "long enough", "country": "es"}),
+            settings(hotspot={"ssid": "a\\b", "psk": "long enough", "country": "ES"}),
+            settings(hotspot={"ssid": "x" * 33, "psk": "long enough", "country": "ES"}),
+            settings(hotspot={"ssid": "x", "psk": "long enough", "country": "ES", "band": "6ghz"}),
+            settings(data={"format": "yes"}),
+            settings(extra=1),
+            settings(format=2),
+        ]
+        for s in bad:
+            with self.assertRaises(seed.SeedError, msg=json.dumps(s)):
+                seed.validate_settings(s, self.box)
+        minimal = {"format": 1, "box": "asiair-plus-rk3568"}
+        self.assertEqual(seed.validate_settings(minimal, self.box), minimal)
+
+    def test_a_minimal_seed_leaves_login_locked_and_no_hotspot(self):
+        self.write_partition(seed.make(self.box, {"format": 1, "box": "asiair-plus-rk3568"}, None))
+        rec = Recorder()
+        self.assertEqual(seed.apply(rec, self.box), 0)
+        self.assertEqual(rec.ran("chpasswd"), [])
+        self.assertFalse(self.root.exists(seed.HOTSPOT_PROFILE))
+        self.assertFalse(self.root.exists(seed.DATA_REQUEST))
+        self.assertFalse(self.root.exists("/usr/lib/firmware/brcm"))
+
+    def test_make_is_deterministic_and_show_lists_members(self):
+        a = seed.make(self.box, settings(), self.fwdir)
+        b = seed.make(self.box, settings(), self.fwdir)
+        self.assertEqual(a, b)
+        self.assertEqual(a[:16], seed.MAGIC)
+        out = os.path.join(self.fwdir, "seed.bin")
+        with open(out, "wb") as f:
+            f.write(a)
+        self.assertEqual(seed.main(["show", out]), 0)
+        os.unlink(out)
+
+    def test_header_refuses_other_versions(self):
+        blob = bytearray(seed.make(self.box, settings(), self.fwdir))
+        blob[16] = 2
+        with self.assertRaises(seed.SeedError):
+            seed.read_header(io.BytesIO(bytes(blob)))
+
+    @staticmethod
+    def _tar(members):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+
+if __name__ == "__main__":
+    unittest.main()

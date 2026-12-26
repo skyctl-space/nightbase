@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase data partition (format only when the seed asked, then mount /srv/data)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/data-partition.md
+After=nightbase-seed.service local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nightbase-data setup
+
+[Install]
+WantedBy=multi-user.target
