@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase 12 V ports: links, permissions and boot state (default all off)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/power.md
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-sysusers.service systemd-tmpfiles-setup-dev.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nightbase-power boot-apply
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase first boot: firmware and settings from the seed
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/seed-format.md
+DefaultDependencies=no
+ConditionPathExists=!/var/lib/nightbase/seed.json
+After=systemd-remount-fs.service systemd-udev-trigger.service
+Before=sysinit.target swap.target NetworkManager.service bluetooth.service ssh.service nightbase-data.service nightbase-hotspot.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nightbase-seed apply
+
+[Install]
+WantedBy=sysinit.target

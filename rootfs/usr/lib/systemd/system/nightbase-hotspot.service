@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase hotspot (10.42.0.1/24, DHCP, no routing)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/network.md
+After=NetworkManager.service nightbase-seed.service
+Wants=NetworkManager.service
+ConditionPathExists=/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/nightbase-hotspot run
+ExecStopPost=/usr/sbin/nightbase-hotspot down
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
