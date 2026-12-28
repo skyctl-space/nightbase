@@ -14,7 +14,7 @@ DATA_LINK = "/dev/disk/by-partlabel/asiair"
 class DataTests(unittest.TestCase):
     def setUp(self):
         self.root = FakeRoot()
-        self.dev = self.root.write("/dev/mmcblk1p5", b"")
+        self.dev = os.path.realpath(self.root.write("/dev/mmcblk1p5", b""))
         os.makedirs(self.root.p("/dev/disk/by-partlabel"), exist_ok=True)
         os.symlink(self.dev, self.root.p(DATA_LINK))
         self.root.write("/proc/self/mounts", "/dev/mmcblk1p7 / ext4 rw 0 0\n")
@@ -108,7 +108,7 @@ class HotspotTests(unittest.TestCase):
         self.root.write(seed.COUNTRY_FILE, "ES\n")
         rec = Recorder()
         hotspot.run(rec, self.root.box)
-        self.assertEqual(rec.calls, [["iw", "reg", "set", "ES"], ["nmcli", "connection", "up", "nightbase-hotspot"]])
+        self.assertEqual(rec.calls, [["iw", "reg", "set", "ES"], ["rfkill", "unblock", "wifi"], ["nmcli", "connection", "up", "nightbase-hotspot"]])
         argv = rec.execs[0]
         self.assertEqual(argv[0], "dnsmasq")
         self.assertIn("--interface=wlan0", argv)

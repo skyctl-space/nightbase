@@ -1,4 +1,4 @@
-# Building the root file system (rockchip flavour)
+# Building (rockchip flavour: the root file system; the `rpi` flavour: `docs/flavour-rpi.md`)
 
 ```sh
 flavours/rockchip/build/build-rootfs.sh asiair-plus-rk3568 out/

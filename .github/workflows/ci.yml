@@ -44,29 +44,31 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {flavour: rockchip, box: asiair-plus-rk3568}
+          - {flavour: rockchip, box: asiair-plus-rk3568, script: build-rootfs.sh}
+          - {flavour: rpi, box: asiair-plus-cm4, script: build-image.sh}
+          - {flavour: rpi, box: raspberry-pi, script: build-image.sh}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download cache (Debian packages from the pinned snapshot, the kernel package)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/nightbase
-          key: nightbase-dl-${{ matrix.flavour }}-${{ matrix.box }}-${{ hashFiles(format('flavours/{0}/boxes/{1}/pins.env', matrix.flavour, matrix.box), format('flavours/{0}/boxes/{1}/packages.txt', matrix.flavour, matrix.box), format('flavours/{0}/build/packages-base.txt', matrix.flavour)) }}
+          key: nightbase-dl-${{ matrix.flavour }}-${{ matrix.box }}-${{ hashFiles(format('flavours/{0}/pins.env', matrix.flavour), format('flavours/{0}/boxes/{1}/pins.env', matrix.flavour, matrix.box), format('flavours/{0}/boxes/{1}/packages.txt', matrix.flavour, matrix.box), format('flavours/{0}/build/packages-base.txt', matrix.flavour)) }}
       - name: Build (includes the forbidden-files check on the root file system)
         run: |
           mkdir -p ~/.cache/nightbase
-          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase flavours/${{ matrix.flavour }}/build/build-rootfs.sh "${{ matrix.box }}" out
-      - name: Second build, compared with the first (weekly)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase flavours/${{ matrix.flavour }}/build/${{ matrix.script }} "${{ matrix.box }}" out
+      - name: Second build, compared with the first (weekly; rockchip only, the rpi image is not claimed reproducible)
+        if: matrix.flavour == 'rockchip' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
-          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase flavours/${{ matrix.flavour }}/build/build-rootfs.sh "${{ matrix.box }}" out2
+          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase flavours/${{ matrix.flavour }}/build/${{ matrix.script }} "${{ matrix.box }}" out2
           grep -E ' rootfs\.(tar|ext4)$' out/SHA256SUMS > a.txt
           grep -E ' rootfs\.(tar|ext4)$' out2/SHA256SUMS > b.txt
           diff a.txt b.txt && echo "reproducible: both builds are identical"
       - name: Summary
         run: |
           {
-            echo "### ${{ matrix.box }}: root file system (never booted on hardware)"
+            echo "### ${{ matrix.flavour }} / ${{ matrix.box }} (never booted on hardware)"
             echo
             echo '```'
             cat out/SHA256SUMS
@@ -77,14 +79,16 @@ jobs:
             ls -l out
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep the package list and checksums (not the image)
+      - name: Keep the package list, checksums and manifest (not the image)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rootfs-manifest-${{ matrix.box }}
+          name: manifest-${{ matrix.flavour }}-${{ matrix.box }}
+          if-no-files-found: ignore
           path: |
             out/packages.tsv
             out/build-info.json
             out/SHA256SUMS
+            out/manifest.json
           retention-days: 30
 
   ci-passed:

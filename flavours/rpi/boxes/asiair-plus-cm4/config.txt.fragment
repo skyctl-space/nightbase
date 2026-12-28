@@ -1,0 +1,12 @@
+# Nightbase, box asiair-plus-cm4. NOT run on a real unit.
+[all]
+# The four 12 V outputs (GPIO 12, 13, 26, 18) are driven LOW (off) as soon as the
+# firmware reads this file. OpenAstro drives them high at power-on; Nightbase does
+# not: a port is switched on only by the power layer (power.toml, nightbase-power).
+# (Before this line is read the pins keep the SoC's reset pull-down; unverified.)
+gpio=12,13,26,18=op,dl,pd
+# One software-PWM chip per port (the kernel's pwm-gpio driver): /pwm-dc1 .. /pwm-dc4.
+dtoverlay=nightbase-asiair-plus
+# Choices made in the seed or by writing this file on the boot partition
+# (dtparam=ant1 internal antenna, dtparam=ant2 external): unknown for this box.
+include nightbase-user.txt

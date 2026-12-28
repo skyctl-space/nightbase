@@ -17,6 +17,13 @@ what is next and what nobody has checked.
   login, hotspot), SSH host keys, the data partition.
 - The 12 V ports: links, group, CLI, boot-state service, all off by default.
 - The hotspot service.
+- One repository, two flavours (`rockchip`, `rpi`); the shared parts are
+  Nightbase's own packages (`docs/flavours.md`).
+- **The `rpi` flavour**: Raspberry Pi OS Lite base pinned by SHA-256, a
+  whole-disk GPT image per box (`asiair-plus-cm4`, `raspberry-pi`), the image
+  bundle manifest, the Renesas USB 3 firmware and the antenna through the
+  seed, the data partition growing to the end of the disk, built natively on
+  arm64 in CI (`docs/flavour-rpi.md`). **Never booted.**
 
 ## Next
 
@@ -25,9 +32,11 @@ what is next and what nobody has checked.
    **boot image** for the `boot` partition (kernel, device tree, initramfs).
    Then a first boot on a real unit, by the owner, with the way back to stock
    checked first.
-2. The root file system as an ext4 image for the `rootfs` partition and the
-   image bundle (`manifest.json`, section 15.4 of the design) for SkyCtl
-   Imager.
+2. For the rockchip flavour: the root file system as an ext4 image for the
+   `rootfs` partition (exists) and its image bundle manifest (the `rpi`
+   flavour's `manifest.json` is the model); the `rpi` flavour needs a first
+   boot on a real CM4 unit and a plain Pi, by the owner, with the full eMMC
+   backup (rpiboot) made first.
 3. The layer tool (put packages on a pinned base release, repack) and the
    base's own apt component for its packages.
 4. Bluetooth bring-up (the controller needs a retried power-on after attach,
@@ -35,6 +44,22 @@ what is next and what nobody has checked.
 5. A weekly second build compared with `diffoscope`.
 
 ## Unverified (all of it, on hardware)
+
+Raspberry Pi flavour (`docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md`):
+
+- That a CM4's (or a Pi's) bootloader EEPROM boots a GPT disk; that `root=PARTUUID`
+  with Raspberry Pi OS's `initramfs8` works with it.
+- That the 12 V lines stay low from reset to the power layer, that
+  `dc1`..`dc4` are the sockets they are named after, and that the `pwm-gpio`
+  overlay probes on Raspberry Pi's kernel; which pins can dim.
+- That the unit's USB 3 ports work after the seed installs
+  `renesas_usb_fw.mem` and `xhci_pci` is reloaded; where the stock system keeps it.
+- The antenna (`dtparam=ant1`/`ant2`) and whether the CM4 fitted has wireless.
+- Growing the data partition online at boot on a 32 GB eMMC.
+- That removing cloud-init, `userconf-pi` and the first-boot resize leaves a
+  system that boots and has no login until the seed gives one.
+
+RK3568:
 
 - That the box boots at all with this root file system and Armbian's kernel.
 - The device-tree node names (`/pwm-dc1` ...) the power tools look for: they

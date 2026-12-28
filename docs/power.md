@@ -26,6 +26,14 @@ When the application that switched a port stops or crashes, the port keeps
 its state: the level lives in the kernel. A power cut turns everything off;
 the next boot applies `power.toml`.
 
+## On the ASIAIR Plus (Raspberry Pi CM4)
+
+The same layer, with one kernel `pwm-gpio` chip per port created by the box's
+overlay (`/pwm-dc1` .. `/pwm-dc4`, software PWM, all low until user space acts);
+the lines are also driven low by `config.txt` from the moment the firmware reads
+it. `dc3` (GPIO 26) is on/off only. See `docs/box-asiair-plus-cm4.md`.
+Unverified on hardware.
+
 ## Command
 
 ```sh

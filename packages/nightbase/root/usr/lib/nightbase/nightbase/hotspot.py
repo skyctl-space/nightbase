@@ -71,6 +71,8 @@ def run(runner=None, box=None):
             runner.run(["iw", "reg", "set", country], check=False)
     except FileNotFoundError:
         pass
+    # Some systems (Raspberry Pi OS) keep Wi-Fi soft-blocked until a country is set.
+    runner.run(["rfkill", "unblock", "wifi"], check=False)
     runner.run(["nmcli", "connection", "up", PROFILE_ID])
     os.makedirs(path_of(RUN_DIR), exist_ok=True)
     runner.exec(dnsmasq_argv(box["radio"]["wifi_interface"]))

@@ -70,10 +70,70 @@ def setup(runner=None, box=None):
         log("partition %s is not a Nightbase data partition and no format was asked for; left as it is" % d["partlabel"])
         return 0
     mp = d["mountpoint"]
+    if d.get("grow_to_end"):
+        try:
+            grow_to_end(runner, dev, d)
+        except DataError as e:
+            log("not growing the data partition: %s" % e)
     if dev not in _mounted_sources():
         runner.run(["systemctl", "start", _mount_unit(runner, mp)], check=False)
     runner.run(["chown", "%s:%s" % (LOGIN_USER, LOGIN_USER), path_of(mp)], check=False)
     return 0
+
+
+GROW_MIN_FREE_SECTORS = 64 * 2048  # 64 MiB: below this there is nothing worth growing
+
+
+def grow_to_end(runner, dev, d):
+    """Grow the data partition (and its ext4) to the end of the disk, when it is the last one.
+
+    For boxes whose image is smaller than their storage (the Raspberry Pi
+    flavour: a whole-disk image of a few GB written to a 32 GB eMMC or an SD
+    card). Done only when: the partition is on the same disk as the root file
+    system, it is not the root file system, it is the last partition, it already holds
+    Nightbase's data file system, and there is free space behind it.
+    """
+    # Growing is safe while mounted (the kernel resizes a busy partition, as for a root file
+    # system); the checks are about which disk and which partition it is.
+    _check_same_disk_not_root(runner, dev, "growing")
+    disk = _disk_of(runner, dev)
+    code, out = runner.run(["lsblk", "-bnro", "NAME,TYPE,START,SIZE", "/dev/" + disk], check=False)
+    parts = []
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) == 4 and f[1] == "part":
+            parts.append((f[0], int(f[2]), int(f[3]) // 512))
+    me = [p for p in parts if os.path.realpath(path_of("/dev/" + p[0])) == dev or "/dev/" + p[0] == dev]
+    if not me:
+        raise DataError("cannot find the partition among the disk's partitions")
+    if me[0][1] != max(p[1] for p in parts):
+        raise DataError("it is not the last partition on the disk")
+    code, out = runner.run(["blockdev", "--getsz", "/dev/" + disk], check=False)
+    total = int(out.strip() or 0) if code == 0 else 0
+    free = total - (me[0][1] + me[0][2]) - 34  # the backup GPT takes the last 33 sectors
+    if free < GROW_MIN_FREE_SECTORS:
+        return False
+    number = _partition_number(runner, dev)
+    if not number:
+        raise DataError("cannot tell the partition number")
+    diskdev = "/dev/" + disk
+    log("growing %s to the end of %s (%d MiB free behind it)" % (d["partlabel"], diskdev, free // 2048))
+    runner.run(["sgdisk", "-e", diskdev])                               # backup GPT to the real end
+    runner.run(["sfdisk", "--no-reread", "-N", str(number), diskdev], input=", +\n")
+    runner.run(["partx", "-u", "--nr", str(number), diskdev], check=False)
+    if dev not in _mounted_sources():
+        runner.run(["e2fsck", "-fp", dev], check=False)
+    runner.run(["resize2fs", dev])  # online when mounted
+    return True
+
+
+def _partition_number(runner, dev):
+    name = os.path.basename(dev)
+    try:
+        with open(path_of("/sys/class/block/%s/partition" % name)) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return 0
 
 
 def _mount_unit(runner, mountpoint):
@@ -84,15 +144,19 @@ def _mount_unit(runner, mountpoint):
 def _check_safe_to_format(runner, dev):
     if dev in _mounted_sources():
         raise DataError("%s is mounted; not formatting it" % dev)
+    _check_same_disk_not_root(runner, dev, "formatting")
+
+
+def _check_same_disk_not_root(runner, dev, what):
     code, out = runner.run(["findmnt", "-nvo", "SOURCE", "/"], check=False)
     root_dev = out.strip()
     if not root_dev:
-        raise DataError("cannot tell which disk the root file system is on; not formatting")
+        raise DataError("cannot tell which disk the root file system is on; not %s" % what)
     if os.path.realpath(root_dev) == dev:
-        raise DataError("%s is the root file system; not formatting it" % dev)
+        raise DataError("%s is the root file system; not %s it" % (dev, what))
     disk, root_disk = _disk_of(runner, dev), _disk_of(runner, root_dev)
     if not disk or disk != root_disk:
-        raise DataError("%s is not on the same disk as the root file system (%s vs %s); not formatting" % (dev, disk or "?", root_disk or "?"))
+        raise DataError("%s is not on the same disk as the root file system (%s vs %s); not %s" % (dev, disk or "?", root_disk or "?", what))
 
 
 def main(argv=None):

@@ -39,7 +39,13 @@ HOTSPOT_PROFILE = "/etc/NetworkManager/system-connections/nightbase-hotspot.nmco
 COUNTRY_FILE = ETC_DIR + "/network.d/country"
 WAIT_FOR_DEVICE_S = 10.0
 
-MODULES_FOR = {"wifi": "brcmfmac", "bluetooth": "hci_uart"}
+# kind of firmware -> (modules to remove, in this order; module to load again). The USB 3
+# controller's driver loads xhci_pci_renesas only through xhci_pci, so both go.
+MODULES_FOR = {
+    "wifi": (["brcmfmac"], "brcmfmac"),
+    "bluetooth": (["hci_uart"], "hci_uart"),
+    "usb": (["xhci_pci", "xhci_pci_renesas"], "xhci_pci"),
+}
 
 HASH_RE = re.compile(r"^\$(y|gy|7|2b|6|5)\$[A-Za-z0-9./$=,+-]{8,200}$")
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -114,7 +120,7 @@ def unpack_members(payload, box):
 def validate_settings(s, box):
     if not isinstance(s, dict):
         raise SeedError("settings.json must be an object")
-    known = {"format", "box", "hostname", "timezone", "login", "hotspot", "data"}
+    known = {"format", "box", "hostname", "timezone", "login", "hotspot", "data", "boot"}
     extra = set(s) - known
     if extra:
         raise SeedError("unknown settings: %s" % ", ".join(sorted(extra)))
@@ -151,6 +157,13 @@ def validate_settings(s, box):
         ch = hs.get("channel")
         if ch is not None and not (isinstance(ch, int) and not isinstance(ch, bool) and 1 <= ch <= 196):
             raise SeedError("hotspot.channel: a channel number")
+    boot = s.get("boot", {})
+    options = box.get("boot_config", {}).get("options", {})
+    if not isinstance(boot, dict) or set(boot) - set(options):
+        raise SeedError("boot: only %s" % (", ".join(sorted(options)) or "nothing (this box has no boot options)"))
+    for key, value in boot.items():
+        if value not in options[key]:
+            raise SeedError("boot.%s: one of %s" % (key, ", ".join(sorted(options[key]))))
     data = s.get("data", {})
     if not isinstance(data, dict) or set(data) - {"format"} or not isinstance(data.get("format", False), bool):
         raise SeedError("data: only {\"format\": true|false}")
@@ -263,6 +276,13 @@ def apply_settings(s, box, runner):
         write_atomic(path_of(HOTSPOT_PROFILE), render_hotspot(s["hotspot"], box), 0o600)
         write_atomic(path_of(COUNTRY_FILE), s["hotspot"]["country"] + "\n")
         applied.append("hotspot")
+    if s.get("boot"):
+        cfg = box["boot_config"]
+        lines = ["# Nightbase: written by the first-boot seed; read by config.txt (include). Takes effect at the next boot."]
+        for key, value in sorted(s["boot"].items()):
+            lines.extend(cfg["options"][key][value])
+        write_atomic(path_of(cfg["file"]), "\n".join(lines) + "\n")
+        applied.append("boot-config (next boot)")
     if s.get("data", {}).get("format"):
         write_atomic(path_of(DATA_REQUEST), "requested by the seed\n")
         applied.append("data-format-request")
@@ -271,10 +291,14 @@ def apply_settings(s, box, runner):
 
 def reload_modules(installed, runner):
     for kind in sorted({f["for"] for f in installed}):
-        mod = MODULES_FOR.get(kind)
-        if mod and os.path.isdir(path_of("/sys/module/" + mod)):
-            runner.run(["modprobe", "-r", mod], check=False)
-            runner.run(["modprobe", mod], check=False)
+        entry = MODULES_FOR.get(kind)
+        if not entry:
+            continue
+        remove, load = entry
+        if any(os.path.isdir(path_of("/sys/module/" + m)) for m in remove):
+            for m in remove:
+                runner.run(["modprobe", "-r", m], check=False)
+            runner.run(["modprobe", load], check=False)
 
 
 def retire_partition(dev, length, after_use, runner):

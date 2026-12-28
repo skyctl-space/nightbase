@@ -1,0 +1,48 @@
+{
+  "$schema": "../../../../schema/box.schema.json",
+  "schema_version": 1,
+  "id": "raspberry-pi",
+  "name": "Raspberry Pi 4 / Pi 5 (SD card or USB drive)",
+  "flavour": "rpi",
+  "verified_on_hardware": false,
+  "notes": "Never booted. A plain Raspberry Pi 4 or 5: no 12 V ports, no buzzer, the standard Raspberry Pi Wi-Fi and Bluetooth, and none of the ASIAIR Plus's GPIO lines in config.txt (those pins may belong to a HAT).",
+  "soc": "brcm,bcm2711",
+  "partitions": {
+    "boot": "boot",
+    "root": "rootfs",
+    "seed": "seed",
+    "data": "data"
+  },
+  "seed": {
+    "partlabel": "seed",
+    "after_use": "zero"
+  },
+  "data": {
+    "partlabel": "data",
+    "fs_label": "data",
+    "filesystem": "ext4",
+    "mountpoint": "/srv/data",
+    "grow_to_end": true
+  },
+  "image": {
+    "kind": "disk",
+    "partition_table": "gpt",
+    "min_storage_gb": 8,
+    "partitions": [
+      {"role": "boot", "filesystem": "vfat", "size_mib": 512},
+      {"role": "root", "filesystem": "ext4", "size_mib": 6144},
+      {"role": "seed", "filesystem": "raw", "size_mib": 16},
+      {"role": "data", "filesystem": "ext4", "size_mib": 256, "grows_to_end_of_disk": true}
+    ]
+  },
+  "install": {"method": "block-device", "requires_full_backup": false, "opens_case": false, "notes": "An SD card or USB drive written on a computer."},
+  "firmware": [],
+  "radio": {
+    "wifi_interface": "wlan0",
+    "wifi_chip": "Raspberry Pi on-board Wi-Fi (Cypress CYW43455, brcmfmac)",
+    "bluetooth_chip": "Raspberry Pi on-board Bluetooth (CYW43455, UART)",
+    "hotspot_bands": ["a", "bg"]
+  },
+  "power_outputs": [],
+  "leds": []
+}

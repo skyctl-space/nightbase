@@ -36,6 +36,14 @@ kernel comes from, how the partitions are laid out and written.
 
 The forbidden-files check (`build/check-forbidden.py`) is common too.
 
+## Boxes
+
+| Flavour | Box | Page |
+|---|---|---|
+| `rockchip` | `asiair-plus-rk3568` | README, `docs/building.md` |
+| `rpi` | `asiair-plus-cm4` | `docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md` |
+| `rpi` | `raspberry-pi` (Pi 4 / Pi 5) | `docs/flavour-rpi.md`, `docs/box-raspberry-pi.md` |
+
 ## Release names
 
 Per flavour and box: `nightbase-<flavour>-<box>-<YYYY.MM.N>`, for example

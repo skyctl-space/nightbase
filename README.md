@@ -24,13 +24,13 @@ under each flavour the **boxes** (the hardware it is built for):
 | Flavour | Base | Boxes |
 |---|---|---|
 | `rockchip` (`flavours/rockchip/`) | our own Debian 13 build (pinned snapshot), a kernel written to the box's `boot` partition, partition images for the vendor's download mode | `asiair-plus-rk3568`: ZWO ASIAIR Plus (RK3568), flashing only, no case opening |
-| `rpi` (`flavours/rpi/`) | Raspberry Pi OS Lite arm64 (Debian 13), Raspberry Pi's kernel and firmware, one whole-disk image | added in the next pull request |
+| `rpi` (`flavours/rpi/`) | Raspberry Pi OS Lite arm64 (Debian 13), Raspberry Pi's kernel and firmware, one whole-disk image | `asiair-plus-cm4`: ZWO ASIAIR Plus (Raspberry Pi CM4), the case opened once to short the nRPIBOOT pads; `raspberry-pi`: a plain Pi 4 / Pi 5 on an SD card or USB drive |
 
 What both flavours share is built into Nightbase's own packages
 (`packages/nightbase/`: the 12 V power layer and `power.toml`, the first-boot
 seed, the hotspot, the data-partition rules, the schema; and one
 `nightbase-box-<box>` package per box with its `box.json`), so a layer sees the
-same paths and commands on every flavour. See `docs/flavours.md`.
+same paths and commands on every flavour. See `docs/flavours.md`, `docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md`, `docs/box-raspberry-pi.md`.
 
 ## Credits
 
@@ -40,12 +40,14 @@ and **OpenAstro** ([github.com/open-astro](https://github.com/open-astro),
 the ASIAIR Plus: the hardware inventory, the recovered device tree, the
 mainline kernel bring-up, Bluetooth, the backup and recovery procedures, all in
 [open-astro/araos-zwo-asiair-plus-rk3568](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568)
-(GPL-2.0). His YouTube channel, [JT Astro](https://www.youtube.com/@JTAstro),
-is well worth watching. Nightbase reads that project's documentation as a
+and, for the Raspberry Pi CM4 version,
+[open-astro/araos-zwo-asiair-plus-cm4](https://github.com/open-astro/araos-zwo-asiair-plus-cm4)
+(both GPL-2.0). His YouTube channel, [JT Astro](https://www.youtube.com/@JTAstro),
+is well worth watching. Nightbase reads those projects' documentation as a
 source of hardware facts and reimplements what it needs; it copies none of
-its code into MIT files. Nightbase is an independent project: OpenAstro and
-Joey Troy do not endorse it and are not responsible for it. If you want a
-working system on your ASIAIR Plus today, use theirs.
+their code or files into any image or MIT file. Nightbase is an independent
+project: OpenAstro and Joey Troy do not endorse it and are not responsible for
+it. If you want a working system on your ASIAIR Plus today, use theirs.
 
 ## What the base gives you
 
@@ -55,7 +57,7 @@ working system on your ASIAIR Plus today, use theirs.
 | A box description for programs: ports, LEDs, buzzer, button, radio, partitions | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | the hardware facts are unverified |
 | 12 V power ports: links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, a boot-state service reading `/etc/nightbase/power/power.toml` (writable by group `power`) | `docs/power.md` | **all ports off by default**; tested against a fake sysfs only |
 | First boot: Wi-Fi and Bluetooth firmware from **your own backup**, host name, login and hotspot, through a "seed" an installer writes to the box | `docs/seed-format.md` | tested against fake partitions only |
-| A data partition: ext4, label `data`, at `/srv/data`, formatted only when you asked for it | `docs/data-partition.md` | tested against fakes only |
+| A data partition: ext4, label `data`, at `/srv/data`, formatted only when you asked for it; on the `rpi` flavour grown to the end of the disk at boot | `docs/data-partition.md` | tested against fakes only |
 | A hotspot (`10.42.0.1/24`, DHCP, no routing) with the name and password you chose; Ethernet by DHCP; `<hostname>.local` | `docs/network.md` | no hotspot exists until you give it a name and password |
 | SSH with **no default password**: one user, `astro`, locked until the seed gives a password hash or a key; host keys made on each box | `docs/network.md` | |
 | What a layer (your software, or SkyCtl) may rely on | `docs/layer-contract.md` | |
@@ -64,7 +66,8 @@ working system on your ASIAIR Plus today, use theirs.
 Not there yet: the device tree and the boot image for the box's `boot`
 partition (so nothing built here can boot a box yet), the image bundle and
 layer tool, Bluetooth bring-up details, LEDs, buzzer and button services, and
-the installer (SkyCtl Imager, a separate project). See `docs/roadmap.md`.
+the installer (SkyCtl Imager, a separate project). See `docs/roadmap.md`. The `rpi` flavour does
+have a boot image (the whole disk, built in CI) but has never been booted either.
 
 ## Never in this repository or its images
 

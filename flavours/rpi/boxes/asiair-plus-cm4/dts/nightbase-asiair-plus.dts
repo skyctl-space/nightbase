@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Nightbase overlay for the ZWO ASIAIR Plus built on a Raspberry Pi CM4.
+ *
+ * The four 12 V outputs (GPIO 12, 13, 26, 18 per OpenAstro's hardware notes,
+ * which of dc1..dc4 is which socket is unknown) become one software PWM chip
+ * each, with the kernel's own pwm-gpio driver, so that /sys/class/pwm has a
+ * channel per port and the base's power layer finds each one by its node
+ * name (/pwm-dc1 ... /pwm-dc4). Every line starts low: the port is OFF until
+ * user space (nightbase-power.service, power.toml) says otherwise.
+ *
+ * Written for Nightbase from the kernel's pwm-gpio binding and the
+ * Raspberry Pi pwm-gpio overlay's structure; it contains nothing taken from
+ * OpenAstro's repository. NOT run on a real unit.
+ *
+ * Build: dtc -@ -I dts -O dtb -o nightbase-asiair-plus.dtbo nightbase-asiair-plus.dts
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	/* the pins: plain outputs, pulled down */
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			nightbase_dc_pins: nightbase_dc_pins {
+				brcm,pins = <12 13 26 18>;
+				brcm,function = <1>;	/* output */
+				brcm,pull = <1>;	/* down */
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			pwm-dc1 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&nightbase_dc_pins>;
+				gpios = <&gpio 12 0>;
+			};
+			pwm-dc2 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 13 0>;
+			};
+			pwm-dc3 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 26 0>;
+			};
+			pwm-dc4 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 18 0>;
+			};
+		};
+	};
+};

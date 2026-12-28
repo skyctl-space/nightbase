@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: MIT
+"""The Raspberry Pi flavour: its boxes, config fragments, overlay, and the code paths it adds
+(seed boot options and the USB firmware reload, growing the data partition). Against fakes;
+nothing here has run on a real Raspberry Pi or ASIAIR Plus."""
+
+import json
+import os
+import re
+import unittest
+
+import helpers
+from fakes import FakeRoot, Recorder
+from nightbase import data, seed
+
+RPI = os.path.join(helpers.FLAVOURS, "rpi")
+CM4 = os.path.join(RPI, "boxes", "asiair-plus-cm4")
+PI = os.path.join(RPI, "boxes", "raspberry-pi")
+
+
+def box(path):
+    with open(os.path.join(path, "box.json")) as f:
+        return json.load(f)
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+class BoxFiles(unittest.TestCase):
+    def test_both_boxes_share_one_layout(self):
+        a, b = box(CM4), box(PI)
+        self.assertEqual(a["image"], b["image"])
+        self.assertEqual(a["partitions"], b["partitions"])
+        self.assertEqual([p["role"] for p in a["image"]["partitions"]], ["boot", "root", "seed", "data"])
+        self.assertTrue(a["data"]["grow_to_end"])
+        self.assertEqual(a["flavour"], "rpi")
+
+    def test_cm4_ports_and_what_can_dim(self):
+        b = box(CM4)
+        pins = {p["id"]: p["pin"] for p in b["power_outputs"]}
+        self.assertEqual(pins, {"dc1": "GPIO12", "dc2": "GPIO13", "dc3": "GPIO26", "dc4": "GPIO18"})
+        dim = {p["id"]: p["can_dim"] for p in b["power_outputs"]}
+        self.assertEqual(dim, {"dc1": True, "dc2": True, "dc3": False, "dc4": True})
+        for p in b["power_outputs"]:
+            self.assertIn("unverified", p["notes"])
+        self.assertEqual(b["buzzer"]["gpio"], 19)
+        self.assertFalse(b["verified_on_hardware"])
+
+    def test_12v_lines_are_driven_low_never_high(self):
+        frag = read(os.path.join(CM4, "config.txt.fragment"))
+        lines = [l for l in frag.splitlines() if l.startswith("gpio=")]
+        self.assertEqual(len(lines), 1)
+        pins, mode = lines[0][len("gpio="):].split("=")
+        self.assertEqual(sorted(int(x) for x in pins.split(",")), [12, 13, 18, 26])
+        self.assertIn("op", mode.split(","))
+        self.assertIn("dl", mode.split(","))
+        self.assertNotIn("dh", mode.split(","))
+        self.assertNotIn("pu", mode.split(","))
+
+    def test_overlay_matches_box_json(self):
+        b = box(CM4)
+        dts = read(os.path.join(CM4, "dts", "nightbase-asiair-plus.dts"))
+        for p in b["power_outputs"]:
+            node = p["of_node"].lstrip("/")
+            m = re.search(r"%s \{.*?gpios = <&gpio (\d+) 0>;" % re.escape(node), dts, re.S)
+            self.assertIsNotNone(m, node)
+            self.assertEqual("GPIO" + m.group(1), p["pin"])
+        self.assertIn('compatible = "pwm-gpio"', dts)
+        # the buzzer's line is not claimed by the overlay
+        self.assertNotIn("<&gpio 19", dts)
+
+    def test_plain_pi_has_no_asiair_lines(self):
+        frag = read(os.path.join(PI, "config.txt.fragment"))
+        code = [l for l in frag.splitlines() if l.strip() and not l.startswith("#")]
+        self.assertEqual(code, [])
+        b = box(PI)
+        self.assertEqual(b["power_outputs"], [])
+        self.assertNotIn("buzzer", b)
+        self.assertEqual(b["firmware"], [])
+        self.assertFalse(os.path.exists(os.path.join(PI, "dts")))
+
+    def test_boot_states_all_off(self):
+        import tomllib
+        with open(os.path.join(CM4, "files", "etc", "nightbase", "power", "power.toml"), "rb") as f:
+            boot = tomllib.load(f)["boot"]
+        self.assertEqual(boot, {"dc1": "off", "dc2": "off", "dc3": "off", "dc4": "off"})
+        with open(os.path.join(PI, "files", "etc", "nightbase", "power", "power.toml"), "rb") as f:
+            self.assertEqual(tomllib.load(f)["boot"], {})
+
+    def test_the_renesas_firmware_comes_only_from_the_seed(self):
+        fw = box(CM4)["firmware"]
+        self.assertEqual([f["seed_name"] for f in fw], ["renesas_usb_fw.mem"])
+        self.assertEqual(fw[0]["for"], "usb")
+        self.assertFalse(fw[0]["required"])
+        # and nothing in the tree carries it
+        for dirpath, _, files in os.walk(helpers.REPO):
+            if ".git" in dirpath.split(os.sep):
+                continue
+            for name in files:
+                self.assertNotIn("renesas_usb_fw", name.lower())
+                self.assertFalse(name.lower().endswith(".mem"), name)
+
+
+class SeedOnCm4(unittest.TestCase):
+    def setUp(self):
+        self.root = FakeRoot("asiair-plus-cm4")
+        self.box = self.root.box
+
+    def tearDown(self):
+        self.root.close()
+
+    def settings(self, **over):
+        s = {"format": 1, "box": "asiair-plus-cm4", "hostname": "scope-2"}
+        s.update(over)
+        return s
+
+    def test_antenna_option_is_written_for_the_next_boot(self):
+        s = seed.validate_settings(self.settings(boot={"antenna": "external"}), self.box)
+        applied = seed.apply_settings(s, self.box, Recorder())
+        self.assertIn("boot-config (next boot)", applied)
+        text = self.root.read("/boot/firmware/nightbase-user.txt")
+        self.assertIn("dtparam=ant2", text.splitlines())
+        self.assertNotIn("dtparam=ant1", text)
+
+    def test_unknown_boot_options_and_values_are_refused(self):
+        for bad in ({"antenna": "both"}, {"overclock": "yes"}, "x"):
+            with self.assertRaises(seed.SeedError):
+                seed.validate_settings(self.settings(boot=bad), self.box)
+
+    def test_a_box_without_boot_options_refuses_any(self):
+        other = FakeRoot("raspberry-pi")
+        try:
+            with self.assertRaises(seed.SeedError):
+                seed.validate_settings({"format": 1, "box": "raspberry-pi", "boot": {"antenna": "external"}}, other.box)
+        finally:
+            other.close()
+
+    def test_renesas_firmware_goes_to_the_firmware_folder_and_reloads_usb(self):
+        blob = os.urandom(256)
+        installed = seed.install_firmware(self.box, {"renesas_usb_fw.mem": blob})
+        with open(self.root.p("/usr/lib/firmware/renesas_usb_fw.mem"), "rb") as f:
+            self.assertEqual(f.read(), blob)
+        os.makedirs(self.root.p("/sys/module/xhci_pci"))
+        rec = Recorder()
+        seed.reload_modules(installed, rec)
+        self.assertEqual(rec.calls, [["modprobe", "-r", "xhci_pci"], ["modprobe", "-r", "xhci_pci_renesas"], ["modprobe", "xhci_pci"]])
+
+    def test_without_the_firmware_nothing_is_installed_or_reloaded(self):
+        self.assertEqual(seed.install_firmware(self.box, {}), [])
+        rec = Recorder()
+        seed.reload_modules([], rec)
+        self.assertEqual(rec.calls, [])
+
+    def test_a_seed_member_for_another_box_firmware_is_refused(self):
+        with self.assertRaises(seed.SeedError):
+            seed.unpack_members(seed_payload({"firmware/fw_bcm43456c5_ag.bin": b"x", "settings.json": b"{}"}), self.box)
+
+
+def seed_payload(members):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+        for name, content in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tf.addfile(info, io.BytesIO(content))
+    return buf.getvalue()
+
+
+class GrowData(unittest.TestCase):
+    def setUp(self):
+        self.root = FakeRoot("asiair-plus-cm4")
+        self.dev = os.path.realpath(self.root.write("/dev/mmcblk0p4", b""))
+        os.makedirs(self.root.p("/dev/disk/by-partlabel"), exist_ok=True)
+        os.symlink(self.dev, self.root.p("/dev/disk/by-partlabel/data"))
+        self.root.write("/sys/class/block/mmcblk0p4/partition", "4\n")
+        self.root.write("/proc/self/mounts", "/dev/mmcblk0p2 / ext4 rw 0 0\n%s /srv/data ext4 rw 0 0\n" % self.dev)
+
+    def tearDown(self):
+        self.root.close()
+
+    def recorder(self, total=62333952, last=True, same_disk=True):
+        # 32 GB disk; partitions as the image lays them out
+        parts = "mmcblk0p1 part 8192 1048576\nmmcblk0p2 part 1056768 12582912\nmmcblk0p3 part 13639680 32768\nmmcblk0p4 part 13672448 524288\n"
+        if not last:
+            parts += "mmcblk0p5 part 14200000 2048\n"
+        return Recorder({
+            ("blkid", "-o", "value", "-s", "TYPE"): (0, "ext4\n"),
+            ("blkid", "-o", "value", "-s", "LABEL"): (0, "data\n"),
+            ("findmnt",): (0, "/dev/mmcblk0p2\n"),
+            ("lsblk", "-ndo", "PKNAME", self.dev): (0, "mmcblk0\n"),
+            ("lsblk", "-ndo", "PKNAME", "/dev/mmcblk0p2"): (0, ("mmcblk0" if same_disk else "sda") + "\n"),
+            ("lsblk", "-bnro"): (0, "".join("%s %s %s %d\n" % ((l.split()[0], l.split()[1], l.split()[2], int(l.split()[3]) * 512)) for l in parts.splitlines())),
+            ("blockdev", "--getsz"): (0, "%d\n" % total),
+            ("systemd-escape",): (0, "srv-data.mount\n"),
+        })
+
+    def test_grows_the_last_partition_and_its_file_system_online(self):
+        rec = self.recorder()
+        self.assertEqual(data.setup(rec, self.root.box), 0)
+        self.assertEqual(rec.ran("sgdisk"), [["sgdisk", "-e", "/dev/mmcblk0"]])
+        self.assertEqual(rec.ran("sfdisk"), [["sfdisk", "--no-reread", "-N", "4", "/dev/mmcblk0"]])
+        self.assertEqual(rec.inputs[rec.calls.index(rec.ran("sfdisk")[0])], ", +\n")
+        self.assertEqual(rec.ran("resize2fs"), [["resize2fs", self.dev]])
+        self.assertEqual(rec.ran("e2fsck"), [])  # mounted: no fsck
+        self.assertEqual(rec.ran("mkfs.ext4"), [])
+
+    def test_no_free_space_no_change(self):
+        rec = self.recorder(total=14196224 + 34 + 100)
+        data.setup(rec, self.root.box)
+        self.assertEqual(rec.ran("sgdisk"), [])
+        self.assertEqual(rec.ran("resize2fs"), [])
+
+    def test_not_the_last_partition_no_change(self):
+        rec = self.recorder(last=False)
+        data.setup(rec, self.root.box)
+        self.assertEqual(rec.ran("sfdisk"), [])
+
+    def test_another_disk_no_change(self):
+        rec = self.recorder(same_disk=False)
+        data.setup(rec, self.root.box)
+        self.assertEqual(rec.ran("sfdisk"), [])
+
+    def test_a_box_without_the_flag_never_grows(self):
+        box = dict(self.root.box)
+        box["data"] = {k: v for k, v in box["data"].items() if k != "grow_to_end"}
+        rec = self.recorder()
+        data.setup(rec, box)
+        self.assertEqual(rec.ran("sfdisk"), [])
+
+    def test_not_a_nightbase_data_partition_is_left_alone(self):
+        rec = self.recorder()
+        rec.answers[("blkid", "-o", "value", "-s", "TYPE")] = (0, "vfat\n")
+        data.setup(rec, self.root.box)
+        self.assertEqual(rec.ran("sfdisk"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

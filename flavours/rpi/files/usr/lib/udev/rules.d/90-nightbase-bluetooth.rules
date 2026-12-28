@@ -1,0 +1,5 @@
+# Nightbase, Raspberry Pi flavour. Raspberry Pi OS kernels can register the
+# Bluetooth radio soft-blocked with no saved state (OpenAstro's note); a box that
+# nobody sits at needs it usable. Unblock Bluetooth when its rfkill switch appears.
+# Not verified on hardware.
+ACTION=="add", SUBSYSTEM=="rfkill", ATTR{type}=="bluetooth", RUN+="/usr/sbin/rfkill unblock bluetooth"
