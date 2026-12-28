@@ -25,8 +25,56 @@ seed hotspot, no hotspot.**
 readable in the profile (root only) if the layer wants to keep the same name
 and password.
 
-Ethernet uses DHCP (NetworkManager's default). Avahi answers for
-`<hostname>.local`.
+Ethernet uses DHCP (a wired NetworkManager profile, `nightbase-ethernet`, is in
+the image). Avahi answers for `<hostname>.local`, and `libnss-mdns` (`mdns4_minimal` in
+`/etc/nsswitch.conf`) lets the box resolve **other** `.local` names too (a layer
+finds mounts and cameras that way).
+
+## First boot over Ethernet
+
+**Not verified on hardware.** The first boot is built to be reachable over
+Ethernet whatever the seed holds, and independent of Wi-Fi and the hotspot.
+
+What to expect:
+
+- Plug the box into a network with a DHCP server (a router) and power it on.
+  The image has a wired profile for any Ethernet port (DHCP, retried for
+  ever), `avahi-daemon` and `ssh` enabled; nothing in them waits for the seed,
+  the hotspot or Wi-Fi.
+- The host name is `nightbase`, or the seed's `hostname`: reach the box at
+  `<hostname>.local` (mDNS: macOS, most Linux and current Windows resolve it;
+  otherwise look the address up in the router's list of clients).
+- SSH is on, port 22, as user `astro`. **With no seed (or an invalid one) login
+  stays locked**: no password, no key, root cannot log in. The box is then
+  reachable on the network but nobody can log in until you write a good seed
+  to the seed partition again (an invalid one is read again at every boot,
+  `docs/seed-format.md`) or put an SSH key on the boot partition (below). With a
+  valid seed the password and/or keys from it work from the first boot.
+- The first boot takes longer: SSH host keys are made, the seed is applied
+  (before the network starts, at most 60 s) and the data partition is grown.
+- `nightbase-seed`, `nightbase-hotspot` and `nightbase-data` fail soft: a
+  failure in one is logged (`journalctl -u nightbase-seed`, and
+  `/var/lib/nightbase/seed.json`) and never stops Ethernet or SSH.
+
+What happens to Wi-Fi:
+
+- **No seed hotspot: no hotspot and no Wi-Fi connection of any kind.** The
+  radio is not joined to any network; the base never stores Wi-Fi client
+  credentials. (The CM4's radio may be soft-blocked until a country is set.)
+- With a seed hotspot, `nightbase-hotspot.service` starts it after the network
+  manager is up; if it cannot (no radio, no firmware), it logs, retries every
+  10 s and Ethernet is not affected.
+- Wi-Fi stays soft-blocked by rfkill on Raspberry Pi OS until a regulatory
+  country is set, and Nightbase does not guess one: only a seed hotspot (which
+  carries its country) unblocks it. With no hotspot the radio is left blocked
+  (a layer sets a country, `iw reg set XX`, then `rfkill unblock wifi`).
+- Bluetooth is not part of the hotspot: on boxes with a Bluetooth chip
+  (`radio.bluetooth_chip` in `box.json`) `nightbase-radio.service` runs
+  `rfkill unblock bluetooth` at every boot (fail soft), before `bluetooth.service`
+  starts (BlueZ is installed and enabled in the `rpi` images).
+- A layer that wants Wi-Fi as a client adds its own profile with NetworkManager
+  (`nmcli`); the hotspot and a client connection use the same radio, so switch
+  the hotspot off first (above).
 
 ## Login
 
@@ -34,5 +82,14 @@ Ethernet uses DHCP (NetworkManager's default). Avahi answers for
   `netdev`, `bluetooth`, `video`.
 - **It is locked until the seed gives it a password hash and/or SSH keys.**
   There is no default password, and root cannot log in.
+- **Locked out (no seed, or a seed without a login)?** Put a file named
+  `ssh_authorized_keys` on the FAT boot partition (`/boot/firmware/`), from any
+  computer, with one OpenSSH public key per line (`ssh-ed25519 AAAA... you@host`).
+  At the next boot `nightbase-ssh-recovery.service` (before `ssh`) appends the
+  valid lines to `~astro/.ssh/authorized_keys` (0700 / 0600, owned by `astro`),
+  skips and logs invalid ones (`journalctl -u nightbase-ssh-recovery`) and deletes
+  the file. It works at every boot while the file is there, not only the first.
+  It allows **key login only**: it never sets a password. **Not verified on
+  hardware.**
 - SSH is on. Each box makes its own host keys at first boot
   (`nightbase-ssh-hostkeys.service`); the image carries none.

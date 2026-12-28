@@ -16,6 +16,6 @@ if [ "$1" = configure ]; then
     fi
     passwd --lock root >/dev/null 2>&1 || true
     systemctl enable nightbase-seed.service nightbase-power.service nightbase-data.service \
-        nightbase-hotspot.service nightbase-ssh-hostkeys.service >/dev/null 2>&1 || true
+        nightbase-hotspot.service nightbase-ssh-hostkeys.service nightbase-ssh-recovery.service nightbase-radio.service >/dev/null 2>&1 || true
 fi
 exit 0

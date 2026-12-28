@@ -28,6 +28,39 @@ def read(path):
 
 
 class BoxFiles(unittest.TestCase):
+    def test_cm4_default_antenna_is_one_line_in_the_user_file_not_in_the_fragment(self):
+        frag = read(os.path.join(CM4, "config.txt.fragment"))
+        active = [l.strip() for l in frag.splitlines() if l.strip() and not l.startswith("#")]
+        self.assertEqual([l for l in active if l.startswith("dtparam=ant")], [])
+        self.assertIn("include nightbase-user.txt", active)
+        cfg = box(CM4)["boot_config"]
+        self.assertEqual(cfg["defaults"], {"antenna": "external"})
+        self.assertEqual(cfg["options"]["antenna"]["internal"], ["dtparam=ant1"])
+        self.assertEqual(cfg["options"]["antenna"]["external"], ["dtparam=ant2"])
+        script = read(os.path.join(RPI, "build", "in-container.sh"))
+        self.assertIn("boot_config.defaults", script)
+        self.assertIn("nightbase-user.txt", script)
+
+    def test_bluetooth_is_not_disabled_on_the_cm4(self):
+        frag = read(os.path.join(CM4, "config.txt.fragment"))
+        active = [l.strip() for l in frag.splitlines() if l.strip() and not l.startswith("#")]
+        self.assertEqual([l for l in active if "disable-bt" in l], [])
+        script = read(os.path.join(RPI, "build", "in-container.sh"))
+        self.assertIn("bluetooth.service", script)
+        self.assertIn("libnss-mdns", script)
+        self.assertIn("mdns4_minimal", script)
+
+    def test_the_image_build_brings_up_ethernet_without_a_seed_or_a_hotspot(self):
+        script = read(os.path.join(RPI, "build", "in-container.sh"))
+        self.assertIn("systemctl enable ssh.service NetworkManager.service avahi-daemon.service", script)
+        self.assertIn("nightbase-ethernet.nmconnection", script)
+        self.assertIn("chmod 0600", script)
+        profile = script.split("<<'NMC'")[1].split("\nNMC")[0]
+        self.assertIn("type=ethernet", profile)
+        self.assertIn("method=auto", profile)
+        self.assertNotIn("interface-name", profile)  # any wired port
+        self.assertNotIn("wifi", profile)
+
     def test_both_boxes_share_one_layout(self):
         a, b = box(CM4), box(PI)
         self.assertEqual(a["image"], b["image"])
@@ -122,6 +155,22 @@ class SeedOnCm4(unittest.TestCase):
         text = self.root.read("/boot/firmware/nightbase-user.txt")
         self.assertIn("dtparam=ant2", text.splitlines())
         self.assertNotIn("dtparam=ant1", text)
+
+    def test_the_seed_rewrites_the_whole_file_so_there_is_one_antenna_line(self):
+        self.root.write("/boot/firmware/nightbase-user.txt", "dtparam=ant2\n")
+        s = seed.validate_settings(self.settings(boot={"antenna": "internal"}), self.box)
+        seed.apply_settings(s, self.box, Recorder())
+        lines = [l for l in self.root.read("/boot/firmware/nightbase-user.txt").splitlines() if l.startswith("dtparam=")]
+        self.assertEqual(lines, ["dtparam=ant1"])
+
+    def test_a_seed_with_other_boot_settings_keeps_the_default_antenna(self):
+        box = json.loads(json.dumps(self.box))
+        box["boot_config"]["options"]["other"] = {"on": ["dtparam=x=on"]}
+        s = seed.validate_settings(self.settings(boot={"other": "on"}), box)
+        seed.apply_settings(s, box, Recorder())
+        lines = self.root.read("/boot/firmware/nightbase-user.txt").splitlines()
+        self.assertIn("dtparam=ant2", lines)
+        self.assertIn("dtparam=x=on", lines)
 
     def test_unknown_boot_options_and_values_are_refused(self):
         for bad in ({"antenna": "both"}, {"overclock": "yes"}, "x"):

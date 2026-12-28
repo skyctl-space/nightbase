@@ -73,7 +73,8 @@ def setup(runner=None, box=None):
     if d.get("grow_to_end"):
         try:
             grow_to_end(runner, dev, d)
-        except DataError as e:
+        except (DataError, RuntimeError, ValueError, OSError) as e:
+            # A failed grow must not stop the mount below (the file system is still good).
             log("not growing the data partition: %s" % e)
     if dev not in _mounted_sources():
         runner.run(["systemctl", "start", _mount_unit(runner, mp)], check=False)
@@ -164,8 +165,9 @@ def main(argv=None):
     if argv == ["setup"]:
         try:
             return setup()
-        except DataError as e:
-            log(str(e))
+        except (DataError, RuntimeError, ValueError, OSError) as e:
+            # Fail soft: the box boots and has its network without /srv/data (fstab says nofail).
+            log("data partition not set up: %s" % e)
             return 1
     if argv == ["status"]:
         box = load_box()

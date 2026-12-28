@@ -105,7 +105,38 @@ echo "== services"
 # rpi-resize and the SSH key regeneration are Raspberry Pi OS's first-boot jobs; Nightbase's
 # own (the data partition growth, nightbase-ssh-hostkeys) replace them.
 in_root systemctl mask rpi-eeprom-update.service rpi-resize.service regenerate_ssh_host_keys.service userconfig.service
-in_root systemctl enable ssh.service
+# Ethernet first (docs/network.md): the first boot must be reachable over Ethernet with DHCP,
+# SSH and <host>.local whatever the seed holds, and without the hotspot or Wi-Fi.
+# Bluetooth (BlueZ), and mDNS lookups so the box resolves other .local names (a layer finds
+# mounts and cameras that way). Raspberry Pi OS Lite has them; install what is missing.
+if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill >/dev/null 2>&1; then
+    in_root env DEBIAN_FRONTEND=noninteractive apt-get update
+    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez libnss-mdns avahi-daemon rfkill
+fi
+grep -Eq '^hosts:.*mdns4_minimal' "$R/etc/nsswitch.conf" || { echo "nsswitch.conf has no mdns4_minimal" >&2; exit 1; }
+in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service bluetooth.service
+# Any wired interface, DHCP, retried for ever. Mode 0600 or NetworkManager ignores the file.
+install -d -m 0755 "$R/etc/NetworkManager/system-connections"
+cat > "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection" <<'NMC'
+# Nightbase: wired Ethernet by DHCP on any wired interface, no matter the seed.
+[connection]
+id=nightbase-ethernet
+uuid=3f5b2d52-6a0e-4c5e-9a7f-5d1e0f3a6c11
+type=ethernet
+autoconnect=true
+autoconnect-retries=0
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=default
+may-fail=true
+NMC
+chmod 0600 "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection"
 
 echo "== host name, release, fstab, kernel command line"
 echo nightbase > "$R/etc/hostname"
@@ -141,7 +172,17 @@ echo "== config.txt: this box's lines, and its overlay"
     cat "$BOXDIR/config.txt.fragment"
     printf '# --- Nightbase end ---\n'
 } >> "$R/boot/firmware/config.txt"
-printf '# Nightbase: options chosen in the seed or written here. Read by config.txt (include).\n# Example: dtparam=ant2\n' > "$R/boot/firmware/nightbase-user.txt"
+# nightbase-user.txt: the box's default for each boot option (box.json boot_config.defaults;
+# the CM4 box: one antenna line, external). The seed rewrites the whole file, never adding a second line.
+python3 - "$BOXDIR/box.json" > "$R/boot/firmware/nightbase-user.txt" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1])).get("boot_config", {})
+print("# Nightbase: options chosen in the seed or written here. Read by config.txt (include).")
+print("# One line per option; the seed's boot settings replace this whole file.")
+for key, value in sorted(cfg.get("defaults", {}).items()):
+    for line in cfg["options"][key][value]:
+        print(line)
+PY
 for dts in "$BOXDIR"/dts/*.dts; do
     [ -f "$dts" ] || continue
     dtc -@ -q -I dts -O dtb -o "$R/boot/firmware/overlays/$(basename "${dts%.dts}").dtbo" "$dts"
@@ -188,13 +229,23 @@ in_root systemd-analyze verify --man=no \
     /usr/lib/systemd/system/nightbase-power.service \
     /usr/lib/systemd/system/nightbase-data.service \
     /usr/lib/systemd/system/nightbase-hotspot.service \
-    /usr/lib/systemd/system/nightbase-ssh-hostkeys.service
+    /usr/lib/systemd/system/nightbase-ssh-hostkeys.service \
+    /usr/lib/systemd/system/nightbase-ssh-recovery.service \
+    /usr/lib/systemd/system/nightbase-radio.service
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power/power.toml)" = "root:power 664" || { echo "power.toml: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power)" = "root:power 2775" || { echo "/etc/nightbase/power: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase)" = "root:root 755" || { echo "/etc/nightbase is not root-only" >&2; exit 1; }
+# Ethernet first-boot checks: no hotspot or Wi-Fi profile needed, wired DHCP profile present and readable by NM.
+test "$(in_root stat -c '%U:%G %a' /etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection)" = "root:root 600" || { echo "nightbase-ethernet profile: wrong owner or mode" >&2; exit 1; }
+for u in ssh NetworkManager avahi-daemon; do
+    in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
+done
+in_root systemctl is-enabled bluetooth.service >/dev/null || { echo "bluetooth.service is not enabled" >&2; exit 1; }
+! grep -Eq '^[[:space:]]*(dtoverlay=(pi3-)?disable-bt|dtoverlay=pi3-disable-bt)' "$R/boot/firmware/config.txt" || { echo "config.txt disables Bluetooth" >&2; exit 1; }
+test ! -e "$R/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection" || { echo "a hotspot profile is in the image" >&2; exit 1; }
 test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }
 # Raspberry Pi OS carries a placeholder user (pi, uid 1000) with no shell; it must stay unusable.
 for u in $(in_root getent passwd | awk -F: '$3>=1000 && $3<60000 && $1!="astro" {print $1}'); do

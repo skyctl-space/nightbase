@@ -229,9 +229,22 @@ def install_firmware(box, firmware):
     return installed
 
 
-def apply_settings(s, box, runner):
+def apply_settings(s, box, runner, failed=None):
+    """Apply each setting on its own: one that fails is logged and put in `failed`
+    (a list of "name: reason"), and the others are still applied. Nothing here may
+    stop the box from booting or from having Ethernet."""
     applied = []
-    if "hostname" in s:
+    failed = failed if failed is not None else []
+
+    def step(name, fn):
+        try:
+            fn()
+            applied.append(name)
+        except Exception as e:  # noqa: BLE001 - fail soft, whatever it was
+            failed.append("%s: %s" % (name, e))
+            log("seed setting %s not applied: %s" % (name, e))
+
+    def hostname():
         name = s["hostname"]
         write_atomic(path_of("/etc/hostname"), name + "\n")
         hosts = path_of("/etc/hosts")
@@ -242,23 +255,21 @@ def apply_settings(s, box, runner):
         lines.append("127.0.1.1\t%s" % name)
         write_atomic(hosts, "\n".join(lines) + "\n")
         runner.run(["hostname", name], check=False)
-        applied.append("hostname")
-    if "timezone" in s:
+
+    def timezone():
         zone = path_of("/usr/share/zoneinfo/" + s["timezone"])
-        if os.path.exists(zone):
-            lt = path_of("/etc/localtime")
-            if os.path.lexists(lt):
-                os.unlink(lt)
-            os.symlink("/usr/share/zoneinfo/" + s["timezone"], lt)
-            write_atomic(path_of("/etc/timezone"), s["timezone"] + "\n")
-            applied.append("timezone")
-        else:
-            log("unknown time zone %s, kept UTC" % s["timezone"])
-    login = s.get("login", {})
-    if "password_hash" in login:
+        if not os.path.exists(zone):
+            raise RuntimeError("unknown time zone %s, kept UTC" % s["timezone"])
+        lt = path_of("/etc/localtime")
+        if os.path.lexists(lt):
+            os.unlink(lt)
+        os.symlink("/usr/share/zoneinfo/" + s["timezone"], lt)
+        write_atomic(path_of("/etc/timezone"), s["timezone"] + "\n")
+
+    def password():
         runner.run(["chpasswd", "--encrypted"], input="%s:%s\n" % (LOGIN_USER, login["password_hash"]))
-        applied.append("password")
-    if login.get("authorized_keys"):
+
+    def authorized_keys():
         home = "/home/" + LOGIN_USER
         ssh_dir = path_of(home + "/.ssh")
         os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
@@ -271,21 +282,38 @@ def apply_settings(s, box, runner):
                 os.chown(keys, pw.pw_uid, pw.pw_gid)
         except KeyError:
             log("user %s does not exist; authorized_keys left owned by root" % LOGIN_USER)
-        applied.append("authorized_keys")
-    if "hotspot" in s:
+
+    def hotspot():
         write_atomic(path_of(HOTSPOT_PROFILE), render_hotspot(s["hotspot"], box), 0o600)
         write_atomic(path_of(COUNTRY_FILE), s["hotspot"]["country"] + "\n")
-        applied.append("hotspot")
-    if s.get("boot"):
+
+    def boot_config():
         cfg = box["boot_config"]
         lines = ["# Nightbase: written by the first-boot seed; read by config.txt (include). Takes effect at the next boot."]
-        for key, value in sorted(s["boot"].items()):
+        choice = dict(cfg.get("defaults", {}))
+        choice.update(s["boot"])
+        for key, value in sorted(choice.items()):
             lines.extend(cfg["options"][key][value])
         write_atomic(path_of(cfg["file"]), "\n".join(lines) + "\n")
-        applied.append("boot-config (next boot)")
-    if s.get("data", {}).get("format"):
+
+    def data_request():
         write_atomic(path_of(DATA_REQUEST), "requested by the seed\n")
-        applied.append("data-format-request")
+
+    login = s.get("login", {})
+    if "hostname" in s:
+        step("hostname", hostname)
+    if "timezone" in s:
+        step("timezone", timezone)
+    if "password_hash" in login:
+        step("password", password)
+    if login.get("authorized_keys"):
+        step("authorized_keys", authorized_keys)
+    if "hotspot" in s:
+        step("hotspot", hotspot)
+    if s.get("boot"):
+        step("boot-config (next boot)", boot_config)
+    if s.get("data", {}).get("format"):
+        step("data-format-request", data_request)
     return applied
 
 
@@ -328,8 +356,24 @@ def wait_for(path, seconds):
     return True
 
 
+# A seed result after which the service stops reading the partition: the seed was used (or
+# there never was one). An "invalid" or "no-partition" result is read again at the next boot,
+# so a seed written again, or a partition that appears later, is picked up without a re-flash.
+FINAL_STATUSES = ("applied", "applied-with-errors", "none")
+
+
+def already_done():
+    try:
+        with open(path_of(STATE_FILE)) as f:
+            return json.load(f).get("status") in FINAL_STATUSES
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def apply(runner=None, box=None):
     runner = runner or Runner()
+    if already_done():
+        return 0
     box = box or load_box()
     dev_link = "/dev/disk/by-partlabel/" + box["seed"]["partlabel"]
     dev = path_of(dev_link)
@@ -350,25 +394,45 @@ def apply(runner=None, box=None):
             _, length, digest = hdr
             payload = read_payload(f, length, digest)
         content = unpack_members(payload, box)
-    except SeedError as e:
+    except (SeedError, tarfile.TarError, OSError, ValueError, KeyError) as e:
         # Leave the partition as it is, so the installer can write the seed again.
+        # The box still boots and Ethernet and SSH still come up (login stays locked).
         state["status"] = "invalid"
-        state["error"] = str(e)
-        log("seed refused: %s" % e)
+        state["error"] = str(e) or e.__class__.__name__
+        log("seed refused: %s; the box keeps its defaults (Ethernet and SSH, login locked, no hotspot)" % state["error"])
         _save_state(state)
         return 1
-    installed = install_firmware(box, content["firmware"])
-    applied = apply_settings(content["settings"], box, runner)
-    retire_partition(dev, length, box["seed"]["after_use"], runner)
-    reload_modules(installed, runner)
-    state.update({"status": "applied", "firmware": installed, "settings": applied})
+    failed = []
+    installed = []
+    try:
+        installed = install_firmware(box, content["firmware"])
+    except Exception as e:  # noqa: BLE001
+        failed.append("firmware: %s" % e)
+        log("seed firmware not installed: %s" % e)
+    applied = apply_settings(content["settings"], box, runner, failed)
+    try:
+        retire_partition(dev, length, box["seed"]["after_use"], runner)
+    except Exception as e:  # noqa: BLE001
+        failed.append("retire: %s" % e)
+        log("seed partition not retired: %s" % e)
+    try:
+        reload_modules(installed, runner)
+    except Exception as e:  # noqa: BLE001
+        failed.append("modules: %s" % e)
+        log("modules not reloaded: %s" % e)
+    state.update({"status": "applied-with-errors" if failed else "applied", "firmware": installed, "settings": applied})
+    if failed:
+        state["failed"] = failed
     _save_state(state)
-    log("seed applied: firmware %s; settings %s" % (", ".join(f["name"] for f in installed) or "none", ", ".join(applied) or "none"))
+    log("seed applied: firmware %s; settings %s%s" % (", ".join(f["name"] for f in installed) or "none", ", ".join(applied) or "none", "; FAILED: " + "; ".join(failed) if failed else ""))
     return 0
 
 
 def _save_state(state):
-    write_atomic(path_of(STATE_FILE), json.dumps(state, indent=2, sort_keys=True) + "\n", 0o644)
+    try:
+        write_atomic(path_of(STATE_FILE), json.dumps(state, indent=2, sort_keys=True) + "\n", 0o644)
+    except OSError as e:  # never let a full or read-only disk stop the boot
+        log("cannot save the seed state: %s" % e)
 
 
 # -- making a seed (reference implementation for installers) ---------------------

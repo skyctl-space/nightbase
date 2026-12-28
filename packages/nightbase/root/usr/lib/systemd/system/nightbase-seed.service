@@ -3,7 +3,8 @@
 Description=Nightbase first boot: firmware and settings from the seed
 Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/seed-format.md
 DefaultDependencies=no
-ConditionPathExists=!/var/lib/nightbase/seed.json
+# No condition on seed.json: nightbase-seed itself stops after a seed was applied (or none was
+# there); an invalid one is read again at every boot.
 After=systemd-remount-fs.service systemd-udev-trigger.service
 Before=sysinit.target swap.target NetworkManager.service bluetooth.service ssh.service nightbase-data.service nightbase-hotspot.service
 Conflicts=shutdown.target
@@ -11,6 +12,8 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Runs before NetworkManager and ssh: it must never be able to hold them up.
+TimeoutStartSec=60
 ExecStart=/usr/sbin/nightbase-seed apply
 
 [Install]
