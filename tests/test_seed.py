@@ -192,6 +192,36 @@ class SeedTests(unittest.TestCase):
         finally:
             seed.write_atomic = old
 
+    def test_an_invalid_seed_is_read_again_at_the_next_boot(self):
+        blob = bytearray(seed.make(self.box, settings(), self.fwdir))
+        good = bytes(blob)
+        blob[seed.HEADER_SIZE + 10] ^= 0xFF
+        self.write_partition(bytes(blob))
+        self.assertEqual(seed.apply(Recorder(), self.box), 1)
+        self.assertFalse(seed.already_done())
+        self.write_partition(good)  # the installer writes it again
+        self.assertEqual(seed.apply(Recorder(), self.box), 0)
+        self.assertEqual(json.loads(self.root.read(seed.STATE_FILE))["status"], "applied")
+        self.assertEqual(self.root.read("/etc/hostname"), "scope-1\n")
+
+    def test_an_applied_or_absent_seed_is_not_read_again(self):
+        for status in ("applied", "applied-with-errors", "none"):
+            self.root.write(seed.STATE_FILE, json.dumps({"status": status}))
+            rec = Recorder()
+            self.assertTrue(seed.already_done(), status)
+            self.assertEqual(seed.apply(rec, self.box), 0)
+            self.assertEqual(rec.calls, [])
+        for status in ("invalid", "no-partition"):
+            self.root.write(seed.STATE_FILE, json.dumps({"status": status}))
+            self.assertFalse(seed.already_done(), status)
+        self.root.write(seed.STATE_FILE, "not json")
+        self.assertFalse(seed.already_done())
+
+    def test_the_service_has_no_condition_on_the_state_file(self):
+        with open(os.path.join(helpers.REPO, "packages", "nightbase", "root", "usr", "lib", "systemd", "system", "nightbase-seed.service")) as f:
+            unit = f.read()
+        self.assertNotIn("ConditionPathExists=!/var/lib/nightbase/seed.json", unit)
+
     def test_a_seed_for_another_box_is_refused(self):
         with self.assertRaises(seed.SeedError):
             seed.make(self.box, settings(box="another-box"), self.fwdir)

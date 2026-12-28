@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: SSH keys from the boot partition (recovery without flashing again)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/network.md
+ConditionPathExists=/boot/firmware/ssh_authorized_keys
+After=local-fs.target nightbase-seed.service
+Before=ssh.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30
+ExecStart=/usr/sbin/nightbase-ssh-recovery
+
+[Install]
+WantedBy=multi-user.target

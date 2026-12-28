@@ -14,6 +14,9 @@ release.
 | Hotspot switch | `/etc/nightbase/network.d/hotspot.enabled` (`false` turns the base hotspot off), or mask `nightbase-hotspot.service` | `docs/network.md` |
 | Hotspot settings from the installer | `/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection` (root only), `/etc/nightbase/network.d/country` | `docs/network.md` |
 | Login | user `astro`; SSH on | `docs/network.md` |
+| Locked out? | a file `ssh_authorized_keys` on the boot partition (`/boot/firmware/`) adds public keys for `astro` at the next boot, key login only | `docs/network.md` |
+| Names | `<hostname>.local` answers (Avahi) and other `.local` names resolve (`libnss-mdns`) | `docs/network.md` |
+| Bluetooth | BlueZ installed, `bluetooth.service` enabled, rfkill block cleared at boot on boxes with a Bluetooth chip | `docs/network.md` |
 | First-boot result | `/var/lib/nightbase/seed.json` (no secrets) | `docs/seed-format.md` |
 | Packages | Debian 13 `main` from `deb.debian.org`; add your own apt source | |
 

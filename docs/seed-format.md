@@ -10,8 +10,9 @@ At first boot, `nightbase-seed.service` (before NetworkManager, Bluetooth and
 SSH) reads it once, installs what it holds, overwrites it with zeros (it held
 a password hash and the hotspot key) and turns the partition back into what it
 was for (`after_use`: `mkswap` on the ASIAIR Plus). The result is recorded in
-`/var/lib/nightbase/seed.json` (no secrets in it); the service does not run
-again while that file exists.
+`/var/lib/nightbase/seed.json` (no secrets in it); once the seed was used (or none was
+there) the service does nothing at later boots; an invalid seed is read again
+(section at the end).
 
 **Not verified on hardware.** Tested against fake partitions only.
 
@@ -91,7 +92,7 @@ Only regular files; anything else, or any other name, refuses the whole seed.
 | `login.password_hash` | a crypt(3) hash (`$y$` yescrypt or `$6$` SHA-512). **A plain password is refused.** | password of the user `astro` (console, SSH, sudo) |
 | `login.authorized_keys` | OpenSSH public key lines | `~astro/.ssh/authorized_keys` |
 | `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters, `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
-| `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot**; the CM4 box already has `dtparam=ant2` (external, as stock) by default |
+| `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot**; the file is rewritten whole, so it holds one antenna line; without a `boot` setting it holds the box's default (the CM4 box: `dtparam=ant2`, external, as stock) |
 | `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
 
 Without `login`, the user `astro` stays locked: there is no default password.
@@ -115,10 +116,23 @@ its output is deterministic for the same inputs.
 A seed problem never stops the boot or the network. With no seed (or none
 that is valid) the box comes up on Ethernet by DHCP, answers at
 `<hostname>.local` and has SSH on, but **login stays locked** (no password,
-no key) and there is no hotspot: `nightbase-seed` records the reason in
+no key) and there is no hotspot. `nightbase-seed` records the reason in
 `/var/lib/nightbase/seed.json` (`status`: `none`, `no-partition`, `invalid`
-with `error`, `applied`, or `applied-with-errors` with `failed`) and leaves an
-invalid seed on its partition. The way out is to write the image and a good
-seed again with the installer. A setting that fails to apply (a refused
-password hash, an unknown time zone) is skipped on its own; the others are
-still applied.
+with `error`, `applied`, or `applied-with-errors` with `failed`).
+
+- **An invalid seed is left on its partition and read again at every boot**
+  (also `no-partition`, the partition not being there yet), so writing a good
+  seed to it with the installer is enough, no re-flash. Only a seed that was
+  used (`applied`, `applied-with-errors`) or a result of `none` (no seed
+  present) stops it from reading the partition again.
+- A setting that fails to apply (a refused password hash, an unknown time zone)
+  is skipped on its own; the others are still applied.
+- **Recovery without flashing: an SSH key on the boot partition.** Put a text
+  file named `ssh_authorized_keys` on the FAT boot partition (it is
+  `/boot/firmware/ssh_authorized_keys`; any computer can write it) with one
+  OpenSSH public key per line. `nightbase-ssh-recovery.service` appends the
+  valid lines to `~astro/.ssh/authorized_keys` (modes 0700/0600, owned by
+  `astro`), logs and skips the others, and deletes the file. It runs at
+  **every boot while the file is there**. It unlocks `astro` for key login only
+  (the password field becomes `*`, no password is ever set). See
+  `docs/network.md` (Login).

@@ -290,7 +290,9 @@ def apply_settings(s, box, runner, failed=None):
     def boot_config():
         cfg = box["boot_config"]
         lines = ["# Nightbase: written by the first-boot seed; read by config.txt (include). Takes effect at the next boot."]
-        for key, value in sorted(s["boot"].items()):
+        choice = dict(cfg.get("defaults", {}))
+        choice.update(s["boot"])
+        for key, value in sorted(choice.items()):
             lines.extend(cfg["options"][key][value])
         write_atomic(path_of(cfg["file"]), "\n".join(lines) + "\n")
 
@@ -354,8 +356,24 @@ def wait_for(path, seconds):
     return True
 
 
+# A seed result after which the service stops reading the partition: the seed was used (or
+# there never was one). An "invalid" or "no-partition" result is read again at the next boot,
+# so a seed written again, or a partition that appears later, is picked up without a re-flash.
+FINAL_STATUSES = ("applied", "applied-with-errors", "none")
+
+
+def already_done():
+    try:
+        with open(path_of(STATE_FILE)) as f:
+            return json.load(f).get("status") in FINAL_STATUSES
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def apply(runner=None, box=None):
     runner = runner or Runner()
+    if already_done():
+        return 0
     box = box or load_box()
     dev_link = "/dev/disk/by-partlabel/" + box["seed"]["partlabel"]
     dev = path_of(dev_link)

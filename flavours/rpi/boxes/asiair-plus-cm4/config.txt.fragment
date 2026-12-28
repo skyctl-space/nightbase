@@ -7,8 +7,9 @@
 gpio=12,13,26,18=op,dl,pd
 # One software-PWM chip per port (the kernel's pwm-gpio driver): /pwm-dc1 .. /pwm-dc4.
 dtoverlay=nightbase-asiair-plus
-# External antenna: ZWO's own config.txt has dtparam=ant2 and the owner confirms the
-# board has an external antenna (2026-12-28). The seed's boot.antenna ("internal" writes
-# dtparam=ant1) goes to nightbase-user.txt, included below, so it is read after this line.
-dtparam=ant2
+# The antenna is NOT set here: nightbase-user.txt (included below) holds exactly one
+# antenna line. The image writes the box's default (box.json boot_config.defaults:
+# external, dtparam=ant2, as in ZWO's own config.txt, 2026-12-28) and the seed's
+# boot.antenna rewrites the file whole.
+# Bluetooth is left on: no pi3-disable-bt / disable-bt (stock ZWO has pi3-disable-bt).
 include nightbase-user.txt

@@ -93,6 +93,7 @@
       "description": "Boot options a person may choose in the seed (settings.json, boot): each option maps a value to the lines written to a file the firmware reads (config.txt includes it). Takes effect at the next boot.",
       "properties": {
         "file": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]+$"},
+        "defaults": {"type": "object", "description": "The value of each option the image writes to the file before any seed (the box's own default). The seed rewrites the whole file, so there is only ever one line per option.", "additionalProperties": {"type": "string"}},
         "options": {
           "type": "object",
           "patternProperties": {

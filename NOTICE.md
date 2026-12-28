@@ -57,6 +57,10 @@ The external antenna (`dtparam=ant2`), the stock disk layout and the place of
 their ASIAIR Plus on 2026-12-28. Only those facts are used; no file from the
 backup is in this repository.
 
+That Bluetooth works on this carrier (the radio comes up soft-blocked and is
+unblocked at boot) is a fact from the release notes of open-astro/araos-zwo-asiair-plus-cm4,
+used as a fact only; no code is copied.
+
 ## Raspberry Pi OS
 
 The `rpi` flavour's images are Raspberry Pi OS Lite (arm64, Debian 13), pinned

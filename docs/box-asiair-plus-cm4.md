@@ -15,7 +15,7 @@ from it) and from Raspberry Pi's documentation of the CM4.
 | Buzzer | GPIO 19 | OpenAstro heard it on a live unit; left a plain GPIO, claimed by no driver |
 | USB 3 | Renesas uPD72020x behind PCIe (`xhci-pci-renesas`), needs `renesas_usb_fw.mem` | OpenAstro; the firmware is a **file** on the stock root partition, see below |
 | Wi-Fi | the CM4's own radio (CYW43455, `brcmfmac`) | the stock root file system carries the CYW43455 firmware (`brcmfmac43455`); the module variant is **still unconfirmed by part number** |
-| Bluetooth | the same chip over UART | stock `config.txt` has `pi3-disable-bt` (Bluetooth off), so **whether it works on this carrier is unknown** |
+| Bluetooth | the same chip over UART | **works**: open-astro verified it on Raspberry Pi OS trixie on this carrier (powered on and scanning; the radio comes up soft-blocked by rfkill, `Powered: no`, and has to be unblocked at boot). Stock ZWO only disables it (`pi3-disable-bt`); Nightbase does not carry that line and runs `rfkill unblock bluetooth` at boot (`nightbase-radio.service`). Not verified by Nightbase itself |
 | Antenna | **external** (`dtparam=ant2`) | **confirmed**: stock `config.txt` has `dtparam=ant2` and the owner confirms an external antenna (below) |
 | LEDs, button, fan | none known | not documented upstream |
 
@@ -72,16 +72,16 @@ not in Debian 13's firmware packages or in `linux-firmware`).
 
 **External.** ZWO's stock `config.txt` has `dtparam=ant2` and the owner confirms
 that the board has an external antenna (read from the stock backup, 2026-12-28).
-So `dtparam=ant2` is in this box's `config.txt` lines by default. The seed can
-still switch it:
+The box's default is therefore `dtparam=ant2`, written by the image to
+`/boot/firmware/nightbase-user.txt` (`box.json`, `boot_config.defaults`), **not** to
+the `config.txt` lines: the file holds exactly one antenna line. The seed can
+switch it:
 
 - in the seed: `"boot": {"antenna": "internal" | "external"}` writes
   `dtparam=ant1` or `dtparam=ant2` to `/boot/firmware/nightbase-user.txt`
-  (applied at the **next boot**; the file is included after the box's own
-  lines, so it is read last). **Not verified on hardware** that a later
-  `dtparam=ant1` overrides the default `ant2`; if it does not, the file's
-  line has to be the only one, which is a change to this fragment; or
-- by writing that file on the boot partition from a computer.
+  (applied at the **next boot**). The seed **rewrites the whole file**, so
+  there is never both `ant1` and `ant2` in it; or
+- by writing that file on the boot partition from a computer (one antenna line).
 
 ## The stock system, as read from the owner's backup (2026-12-28)
 
@@ -93,7 +93,7 @@ Nothing from the backup is in this repository; these are facts only.
 - **System**: Raspberry Pi OS of 2020-12-02 (Debian 10.7), kernel 5.10.27-v7l
   (32-bit), read-only root.
 - **Stock `config.txt`**: `dtparam=ant2`; `dtoverlay=dwc2,dr_mode=otg`;
-  `pi3-disable-bt` (Bluetooth off); `enable_uart=1`; I2C on;
+  `pi3-disable-bt` (Bluetooth off in stock only; it works, see above); `enable_uart=1`; I2C on;
   `gpio=18,12,13,26=op,dh,pu`: **ZWO drives the four 12 V lines HIGH at boot**.
   Nightbase deliberately drives them **low** (`op,dl,pd`).
 
@@ -130,5 +130,5 @@ system on your ASIAIR Plus today, use theirs.
 2. Which socket on the case is `dc1` .. `dc4`; do they switch with the lines low?
 3. ~~Where does the stock system keep the Renesas firmware?~~ Answered: a file on the stock root partition (above). Does the file work with Raspberry Pi's current kernel driver (unverified)?
 4. ~~Internal or external antenna~~ Answered: external. Is the module a wireless variant (part number)? The stock system carries the CYW43455 firmware.
-5. Stock disables Bluetooth (`pi3-disable-bt`): does Bluetooth work on this carrier, and does the carrier use UART0 for something that conflicts with it?
+5. ~~Bluetooth~~ Answered by open-astro: it works on this carrier (stock only disables it). Does it work with Nightbase's image (unverified)?
 6. LEDs, button, fan: none documented.

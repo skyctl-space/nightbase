@@ -46,6 +46,7 @@
   ],
   "boot_config": {
     "file": "/boot/firmware/nightbase-user.txt",
+    "defaults": {"antenna": "external"},
     "options": {
       "antenna": {
         "internal": ["dtparam=ant1"],
@@ -56,7 +57,7 @@
   "radio": {
     "wifi_interface": "wlan0",
     "wifi_chip": "CM4 on-board Wi-Fi (Cypress CYW43455, brcmfmac); the stock system carries the CYW43455 firmware; the module variant by part number is unconfirmed",
-    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART): stock config.txt disables it (pi3-disable-bt), so whether it works on this carrier is unknown",
+    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART): works (verified by open-astro on Raspberry Pi OS trixie); stock ZWO only disables it with pi3-disable-bt, which Nightbase does not carry",
     "hotspot_bands": ["a", "bg"]
   },
   "power_outputs": [
