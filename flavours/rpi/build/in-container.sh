@@ -257,6 +257,12 @@ for u in $(in_root getent passwd | awk -F: '$3>=1000 && $3<60000 && $1!="astro" 
 done
 for k in $BASE_KERNEL_FLAVOURS; do test -d "$R/lib/modules/$k" || { echo "kernel $k lost" >&2; exit 1; }; done
 test -f "$R/boot/firmware/kernel8.img" && test -f "$R/boot/firmware/initramfs8" || { echo "boot files missing" >&2; exit 1; }
+# The Pi 5 (BCM2712) boots kernel_2712.img with initramfs_2712 and its own device tree, from the same boot
+# partition; the plain Raspberry Pi box promises the Pi 5, so a base image that lost them is refused.
+for f in kernel_2712.img initramfs_2712 bcm2712-rpi-5-b.dtb; do
+    test -f "$R/boot/firmware/$f" || { echo "Pi 5 boot file $f is missing" >&2; exit 1; }
+done
+grep -q '^auto_initramfs=1' "$R/boot/firmware/config.txt" || { echo "config.txt lost auto_initramfs=1 (the Pi 5 initramfs would not load)" >&2; exit 1; }
 grep -q 'PARTUUID' "$R/boot/firmware/cmdline.txt"
 # The Renesas firmware is never in the image: it comes from the seed (the person's own backup).
 test ! -e "$R/usr/lib/firmware/renesas_usb_fw.mem" || { echo "renesas_usb_fw.mem is in the image" >&2; exit 1; }

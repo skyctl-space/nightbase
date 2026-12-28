@@ -113,6 +113,12 @@ class BoxFiles(unittest.TestCase):
         self.assertEqual(b["firmware"], [])
         self.assertFalse(os.path.exists(os.path.join(PI, "dts")))
 
+    def test_the_build_refuses_a_base_image_without_the_pi_5_boot_files(self):
+        script = read(os.path.join(RPI, "build", "in-container.sh"))
+        for name in ("kernel_2712.img", "initramfs_2712", "bcm2712-rpi-5-b.dtb", "auto_initramfs=1"):
+            self.assertIn(name, script)
+        self.assertIn("rpt-rpi-2712", read(os.path.join(RPI, "pins.env")))
+
     def test_boot_states_all_off(self):
         import tomllib
         with open(os.path.join(CM4, "files", "etc", "nightbase", "power", "power.toml"), "rb") as f:
