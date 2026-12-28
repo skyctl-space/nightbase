@@ -6,13 +6,13 @@ import os
 import shutil
 import tempfile
 
-from helpers import BOXES
+from helpers import box_dir
 
 
 class FakeRoot:
     def __init__(self, box_id="asiair-plus-rk3568"):
         self.dir = tempfile.mkdtemp(prefix="nightbase-test-")
-        with open(os.path.join(BOXES, box_id, "box.json")) as f:
+        with open(os.path.join(box_dir(box_id), "box.json")) as f:
             self.box = json.load(f)
         self.write("/usr/share/nightbase/box.json", json.dumps(self.box))
         self._old = os.environ.get("NIGHTBASE_ROOT")

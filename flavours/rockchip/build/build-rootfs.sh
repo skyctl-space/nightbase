@@ -3,7 +3,7 @@
 #
 # Build a box's root file system in a container, on an arm64 machine.
 #
-#   build/build-rootfs.sh BOX OUTDIR
+#   flavours/rockchip/build/build-rootfs.sh BOX OUTDIR
 #
 # Needs Docker (or a compatible engine) on arm64: GitHub's ubuntu-24.04-arm
 # runners, or a Mac with Apple silicon through Colima. Nothing is bind-mounted
@@ -22,8 +22,9 @@ if [ $# -ne 2 ]; then
 fi
 BOX=$1
 OUTDIR=$2
-REPO=$(cd "$(dirname "$0")/.." && pwd)
-PINS="$REPO/boxes/$BOX/pins.env"
+REPO=$(cd "$(dirname "$0")/../../.." && pwd)
+FLAVOUR=flavours/rockchip
+PINS="$REPO/$FLAVOUR/boxes/$BOX/pins.env"
 [ -f "$PINS" ] || { echo "no box $BOX ($PINS missing)" >&2; exit 2; }
 
 # shellcheck source=/dev/null
@@ -36,14 +37,14 @@ esac
 
 COMMIT=${NIGHTBASE_COMMIT:-$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)}
 sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
-TAG="nightbase-builder:$( (printf '%s %s ' "$BUILDER_IMAGE" "$DEBIAN_SNAPSHOT"; cat "$REPO/build/Dockerfile") | sha256 | cut -c1-16)"
+TAG="nightbase-builder:$( (printf '%s %s ' "$BUILDER_IMAGE" "$DEBIAN_SNAPSHOT"; cat "$REPO/$FLAVOUR/build/Dockerfile") | sha256 | cut -c1-16)"
 
 echo "== builder image $TAG"
 docker build -q -t "$TAG" \
     --build-arg BUILDER_IMAGE="$BUILDER_IMAGE" \
     --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
     --build-arg DEBIAN_SUITE="$DEBIAN_SUITE" \
-    -f "$REPO/build/Dockerfile" "$REPO/build" >/dev/null
+    -f "$REPO/$FLAVOUR/build/Dockerfile" "$REPO/$FLAVOUR/build" >/dev/null
 
 if [ -n "${NIGHTBASE_CACHE_DIR:-}" ]; then
     mkdir -p "$NIGHTBASE_CACHE_DIR"
@@ -54,8 +55,8 @@ fi
 
 CID=$(docker create --privileged \
     -v "$CACHE_ARG" \
-    -e BOX="$BOX" -e NIGHTBASE_COMMIT="$COMMIT" \
-    "$TAG" /work/build/in-container.sh)
+    -e BOX="$BOX" -e FLAVOUR="$FLAVOUR" -e NIGHTBASE_COMMIT="$COMMIT" \
+    "$TAG" /work/$FLAVOUR/build/in-container.sh)
 cleanup() { docker rm -f "$CID" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -65,7 +66,7 @@ echo "== copying the source in"
 TAR_FLAGS=""
 case "$(tar --version 2>/dev/null)" in *bsdtar*) TAR_FLAGS="--no-xattrs --no-mac-metadata" ;; esac
 # shellcheck disable=SC2086
-(cd "$REPO" && COPYFILE_DISABLE=1 tar -c $TAR_FLAGS build boxes rootfs schema LICENSE NOTICE.md) \
+(cd "$REPO" && COPYFILE_DISABLE=1 tar -c $TAR_FLAGS build packages "$FLAVOUR" schema VERSION LICENSE NOTICE.md) \
     | docker cp - "$CID:/work"
 
 echo "== building $BOX (Debian $DEBIAN_SUITE at $DEBIAN_SNAPSHOT, kernel $KERNEL_VERSION)"

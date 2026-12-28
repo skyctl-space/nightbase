@@ -16,10 +16,21 @@ INDI, or a full application such as [SkyCtl](https://github.com/skyctl-space/sky
 (whose image, `skyctl-os`, is planned as one such layer). **Nightbase never
 knows which application runs on it.**
 
-The first box is the **ZWO ASIAIR Plus built on the Rockchip RK3568**
-(`boxes/asiair-plus-rk3568/`). The Raspberry Pi CM4 version of the ASIAIR
-Plus is not supported: every route onto it found so far needs the case opened,
-and Nightbase's rule is that no step may open a box or set a jumper.
+## Flavours and boxes
+
+One repository, two **flavours** (how the system is built and booted), and
+under each flavour the **boxes** (the hardware it is built for):
+
+| Flavour | Base | Boxes |
+|---|---|---|
+| `rockchip` (`flavours/rockchip/`) | our own Debian 13 build (pinned snapshot), a kernel written to the box's `boot` partition, partition images for the vendor's download mode | `asiair-plus-rk3568`: ZWO ASIAIR Plus (RK3568), flashing only, no case opening |
+| `rpi` (`flavours/rpi/`) | Raspberry Pi OS Lite arm64 (Debian 13), Raspberry Pi's kernel and firmware, one whole-disk image | added in the next pull request |
+
+What both flavours share is built into Nightbase's own packages
+(`packages/nightbase/`: the 12 V power layer and `power.toml`, the first-boot
+seed, the hotspot, the data-partition rules, the schema; and one
+`nightbase-box-<box>` package per box with its `box.json`), so a layer sees the
+same paths and commands on every flavour. See `docs/flavours.md`.
 
 ## Credits
 
@@ -40,7 +51,7 @@ working system on your ASIAIR Plus today, use theirs.
 
 | Piece | Where | Status |
 |---|---|---|
-| Debian 13 root file system from a pinned `snapshot.debian.org` date, with Armbian's mainline kernel package pinned by SHA-256; as a tarball and as an ext4 image for the box's root partition | `build/`, `boxes/<box>/pins.env`, `docs/building.md` | builds in CI on arm64; two local builds gave identical results; **never booted** |
+| Debian 13 root file system from a pinned `snapshot.debian.org` date, with Armbian's mainline kernel package pinned by SHA-256; as a tarball and as an ext4 image for the box's root partition | `build/`, `flavours/<flavour>/boxes/<box>/pins.env`, `docs/building.md` | builds in CI on arm64; two local builds gave identical results; **never booted** |
 | A box description for programs: ports, LEDs, buzzer, button, radio, partitions | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | the hardware facts are unverified |
 | 12 V power ports: links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, a boot-state service reading `/etc/nightbase/power/power.toml` (writable by group `power`) | `docs/power.md` | **all ports off by default**; tested against a fake sysfs only |
 | First boot: Wi-Fi and Bluetooth firmware from **your own backup**, host name, login and hotspot, through a "seed" an installer writes to the box | `docs/seed-format.md` | tested against fake partitions only |
@@ -71,7 +82,7 @@ The root file system builds on an arm64 Linux machine with Docker (GitHub's
 `ubuntu-24.04-arm` runners, or a Mac with Apple silicon through Colima):
 
 ```sh
-build/build-rootfs.sh asiair-plus-rk3568 out/
+flavours/rockchip/build/build-rootfs.sh asiair-plus-rk3568 out/
 ```
 
 See `docs/building.md`. The tests need Python 3.11 or later and nothing else:
@@ -84,7 +95,7 @@ python3 build/check-forbidden.py --tree .
 ## Licences
 
 - Build scripts, tools, schema and documentation: **MIT** (`LICENSE`).
-- `kernel/` and `boxes/*/dts/`: **GPL-2.0**, each folder with its own
+- `flavours/*/kernel/` and `flavours/*/boxes/*/dts/`: **GPL-2.0**, each folder with its own
   `LICENSE`. Device trees and kernel patches go there and nowhere else.
 - A built image is an aggregate: each Debian package and the kernel keep their
   own licences, and each build lists its packages and the sources it used.

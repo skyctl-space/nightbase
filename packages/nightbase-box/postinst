@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The box package: the group 'power' owns the boot-state file (see docs/power.md).
+set -e
+if [ "$1" = configure ]; then
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/nightbase.conf || true
+    if getent group power >/dev/null && [ -d /etc/nightbase/power ]; then
+        chgrp power /etc/nightbase/power
+        chmod 2775 /etc/nightbase/power
+        if [ -f /etc/nightbase/power/power.toml ]; then
+            chgrp power /etc/nightbase/power/power.toml
+            chmod 0664 /etc/nightbase/power/power.toml
+        fi
+    fi
+fi
+exit 0

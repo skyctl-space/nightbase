@@ -1,7 +1,7 @@
-# Building the root file system
+# Building the root file system (rockchip flavour)
 
 ```sh
-build/build-rootfs.sh asiair-plus-rk3568 out/
+flavours/rockchip/build/build-rootfs.sh asiair-plus-rk3568 out/
 ```
 
 Needs an **arm64** machine with Docker: GitHub's `ubuntu-24.04-arm` runners
@@ -11,17 +11,20 @@ Colima. There is no emulation: an x86-64 engine is refused.
 ## What happens
 
 1. A builder container is made from `BUILDER_IMAGE` (pinned by digest), with
-   its own tools from the same Debian snapshot (`build/Dockerfile`).
+   its own tools from the same Debian snapshot (`flavours/rockchip/build/Dockerfile`).
 2. The source goes in with `docker cp` (no bind mount, so it works where the
    folder is not shared with the Docker machine).
-3. `build/in-container.sh` downloads Armbian's kernel package and **checks its
+3. `flavours/rockchip/build/in-container.sh` downloads Armbian's kernel package and **checks its
    SHA-256** against `pins.env`, then runs `mmdebstrap` for Debian 13 from
    `snapshot.debian.org` at `DEBIAN_SNAPSHOT` (main, updates and security, all
-   at that moment), with the packages in `build/packages-base.txt` and the
+   at that moment), with the packages in `flavours/rockchip/build/packages-base.txt` and the
    box's `packages.txt`.
-4. `build/customize.sh` installs the kernel, Nightbase's files (`rootfs/`,
-   then `boxes/<box>/rootfs/`, `box.json`), writes `fstab` from `box.json`,
-   creates the locked user `astro`, enables the services, runs
+4. `build/make-nightbase-debs.py` builds Nightbase's two packages (`nightbase`,
+   shared by every flavour, and `nightbase-box-<box>` with the box's
+   `box.json` and `power.toml`). `flavours/rockchip/build/customize.sh`
+   installs the kernel and those packages (their postinst makes the locked
+   user `astro`, the group `power` and enables the base's services), writes
+   `fstab` from `box.json`, enables the system services, runs
    `systemd-analyze verify` on Nightbase's units and smoke-runs its tools
    inside the root, writes the package list, and cleans: no SSH host keys, an
    empty `machine-id`, no logs, no apt lists. Every timestamp is clamped to

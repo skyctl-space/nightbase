@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Nightbase: groups, the locked user astro, tmpfiles, and the services of the base.
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers /usr/lib/sysusers.d/nightbase.conf || true
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/nightbase.conf || true
+    if ! getent passwd astro >/dev/null; then
+        found=""
+        for g in sudo power dialout plugdev netdev bluetooth video users; do
+            if getent group "$g" >/dev/null; then found="$found${found:+,}$g"; fi
+        done
+        useradd --create-home --shell /bin/bash --groups "$found" --comment "Nightbase user" astro
+        # No password: the seed gives one (or an SSH key). Never a default.
+        passwd --lock astro >/dev/null
+    fi
+    passwd --lock root >/dev/null 2>&1 || true
+    systemctl enable nightbase-seed.service nightbase-power.service nightbase-data.service \
+        nightbase-hotspot.service nightbase-ssh-hostkeys.service >/dev/null 2>&1 || true
+fi
+exit 0

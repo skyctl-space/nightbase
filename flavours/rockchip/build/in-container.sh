@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Runs inside the builder container (build/build-rootfs.sh starts it).
+# Runs inside the builder container (build-rootfs.sh starts it).
 # /work holds the source, /cache the downloads, /out receives the results.
 set -euo pipefail
 
 : "${BOX:?}"
 W=/work
 OUT=/out
+FLAVOUR=${FLAVOUR:-flavours/rockchip}
+BOXDIR="$W/$FLAVOUR/boxes/$BOX"
+FB="$W/$FLAVOUR/build"
 # shellcheck source=/dev/null
-. "$W/boxes/$BOX/pins.env"
-export SOURCE_DATE_EPOCH BOX NIGHTBASE_COMMIT DEBIAN_SNAPSHOT DEBIAN_SUITE KERNEL_VERSION KERNEL_DEB_URL KERNEL_DEB_SHA256
+. "$BOXDIR/pins.env"
+export SOURCE_DATE_EPOCH BOX FLAVOUR BOXDIR NIGHTBASE_COMMIT DEBIAN_SNAPSHOT DEBIAN_SUITE KERNEL_VERSION KERNEL_DEB_URL KERNEL_DEB_SHA256
 export LC_ALL=C.UTF-8 TZ=UTC
 
 mkdir -p /cache/apt /cache/kernel "$OUT"
@@ -26,8 +29,13 @@ fi
 echo "$KERNEL_DEB_SHA256  $KDEB" | sha256sum -c --quiet - || { echo "kernel package checksum mismatch" >&2; exit 1; }
 export KERNEL_DEB="$KDEB"
 
+# -- Nightbase's own packages (shared by every flavour), built here
+export NB_DEBS=/debs
+rm -rf "$NB_DEBS"; mkdir -p "$NB_DEBS"
+python3 "$W/build/make-nightbase-debs.py" "$BOXDIR" "$NB_DEBS"
+
 # -- package list ---------------------------------------------------------------
-PKGS=$(cat "$W/build/packages-base.txt" "$W/boxes/$BOX/packages.txt" | sed 's/#.*//' | tr -s ' \t\n' '\n' | grep -v '^$' | sort -u | paste -sd, -)
+PKGS=$(cat "$FB/packages-base.txt" "$BOXDIR/packages.txt" | sed 's/#.*//' | tr -s ' \t\n' '\n' | grep -v '^$' | sort -u | paste -sd, -)
 
 SNAP=http://snapshot.debian.org/archive
 MIRRORS="deb [check-valid-until=no] $SNAP/debian/$DEBIAN_SNAPSHOT $DEBIAN_SUITE main
@@ -52,7 +60,7 @@ mmdebstrap \
     --setup-hook='mkdir -p "$1/var/cache/apt/archives" && cp -a /cache/apt/. "$1/var/cache/apt/archives/" 2>/dev/null || true' \
     --essential-hook='cp -an "$1"/var/cache/apt/archives/*.deb /cache/apt/ 2>/dev/null || true' \
     --customize-hook='cp -an "$1"/var/cache/apt/archives/*.deb /cache/apt/ 2>/dev/null || true' \
-    --customize-hook="$W/build/customize.sh \"\$1\"" \
+    --customize-hook="$FB/customize.sh \"\$1\"" \
     "$DEBIAN_SUITE" "$OUT/rootfs.tar" - <<EOF
 $MIRRORS
 EOF
