@@ -25,6 +25,15 @@ them **from the user's own backup** of that box and puts them in the seed.
 installed, whether they are required). On the ASIAIR Plus none is required:
 without them the box has Ethernet but no Wi-Fi or Bluetooth.
 
+## Other firmware: the ASIAIR Plus (CM4)
+
+On the Raspberry Pi CM4 version the Wi-Fi and Bluetooth firmware come with
+Raspberry Pi OS. What is missing is the **USB 3 controller's** firmware
+(`renesas_usb_fw.mem`, `for: "usb"` in `box.json`): not in the image, not
+required, and without it the USB 3 ports stay dead (`docs/box-asiair-plus-cm4.md`).
+When it is in the seed it is installed at `/usr/lib/firmware/` and `xhci_pci` is
+reloaded.
+
 ## Layout
 
 All integers little-endian.
@@ -79,6 +88,7 @@ Only regular files; anything else, or any other name, refuses the whole seed.
 | `login.password_hash` | a crypt(3) hash (`$y$` yescrypt or `$6$` SHA-512). **A plain password is refused.** | password of the user `astro` (console, SSH, sudo) |
 | `login.authorized_keys` | OpenSSH public key lines | `~astro/.ssh/authorized_keys` |
 | `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters, `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
+| `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot** |
 | `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
 
 Without `login`, the user `astro` stays locked: there is no default password.

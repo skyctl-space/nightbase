@@ -12,6 +12,7 @@
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$", "description": "Box id; also the folder name under boxes/."},
     "name": {"type": "string", "minLength": 1, "maxLength": 80},
     "verified_on_hardware": {"type": "boolean", "description": "False until Nightbase has booted on a real unit of this box and every field below was checked there."},
+    "flavour": {"enum": ["rockchip", "rpi"], "description": "How this box is built and booted (flavours/<flavour>/)."},
     "notes": {"type": "string"},
     "soc": {"type": "string", "description": "Device-tree compatible of the SoC, for example rockchip,rk3568."},
     "partitions": {
@@ -43,7 +44,66 @@
         "partlabel": {"$ref": "#/$defs/partlabel"},
         "fs_label": {"const": "data"},
         "filesystem": {"const": "ext4"},
-        "mountpoint": {"const": "/srv/data"}
+        "mountpoint": {"const": "/srv/data"},
+        "grow_to_end": {"type": "boolean", "description": "At every boot, when it is the last partition of the disk and there is free space behind it, grow it and its file system to the end of the disk (a whole-disk image written to a larger eMMC, card or drive)."}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "partition_table", "partitions"],
+      "description": "For a box whose image is a whole disk: the partition table the image is written with.",
+      "properties": {
+        "kind": {"const": "disk"},
+        "partition_table": {"const": "gpt"},
+        "min_storage_gb": {"type": "integer", "minimum": 1},
+        "partitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["role", "filesystem", "size_mib"],
+            "properties": {
+              "role": {"enum": ["boot", "root", "seed", "data"]},
+              "filesystem": {"enum": ["vfat", "ext4", "raw"]},
+              "size_mib": {"type": "integer", "minimum": 1},
+              "grows_to_end_of_disk": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method"],
+      "description": "How an installer gets the image onto the box (a hint for installers, not enforced here).",
+      "properties": {
+        "method": {"enum": ["rpiboot-usb-disk", "block-device", "download-mode"]},
+        "requires_full_backup": {"type": "boolean"},
+        "opens_case": {"type": "boolean"},
+        "notes": {"type": "string"}
+      }
+    },
+    "boot_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "options"],
+      "description": "Boot options a person may choose in the seed (settings.json, boot): each option maps a value to the lines written to a file the firmware reads (config.txt includes it). Takes effect at the next boot.",
+      "properties": {
+        "file": {"type": "string", "pattern": "^/[A-Za-z0-9._/-]+$"},
+        "options": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,31}$": {
+              "type": "object",
+              "patternProperties": {"^[a-z][a-z0-9_-]{0,31}$": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_.=,-]+$"}}},
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
       }
     },
     "firmware": {
@@ -55,8 +115,8 @@
         "required": ["seed_name", "install_as", "for", "required"],
         "properties": {
           "seed_name": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
-          "install_as": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9._,-]+)+$"}},
-          "for": {"enum": ["wifi", "bluetooth", "other"]},
+          "install_as": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._,-]*(/[A-Za-z0-9._,-]+)*$"}},
+          "for": {"enum": ["wifi", "bluetooth", "usb", "other"]},
           "required": {"type": "boolean"}
         }
       }
@@ -88,7 +148,8 @@
           "can_dim": {"type": "boolean", "description": "Whether a duty between 0 and 100 % makes sense (a dew heater). If false, only on and off."},
           "period_ns": {"type": "integer", "minimum": 1000, "maximum": 1000000000},
           "volts": {"type": "number"},
-          "pin": {"type": "string", "description": "SoC pin, for people reading the hardware notes."}
+          "pin": {"type": "string", "description": "SoC pin, for people reading the hardware notes."},
+          "notes": {"type": "string"}
         }
       }
     },
@@ -108,10 +169,11 @@
     "buzzer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["of_node"],
       "properties": {
         "of_node": {"type": "string"},
-        "pin": {"type": "string"}
+        "gpio": {"type": "integer", "minimum": 0, "description": "A plain GPIO line (Raspberry Pi numbering) when no driver owns the buzzer."},
+        "pin": {"type": "string"},
+        "notes": {"type": "string"}
       }
     },
     "button": {

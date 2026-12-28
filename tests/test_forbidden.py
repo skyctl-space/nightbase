@@ -47,6 +47,41 @@ class ForbiddenPaths(unittest.TestCase):
     def test_asiair_name_outside_our_box_folder_is_refused(self):
         self.assertIsNotNone(check.why_forbidden("docs/asiair-backup.img"))
 
+    def test_renesas_firmware_is_refused_by_name(self):
+        for p in ["lib/firmware/renesas_usb_fw.mem", "usr/lib/firmware/renesas_usb_fw.mem.zst", "x/UPD720201.mem"]:
+            self.assertIsNotNone(check.why_forbidden(p), p)
+
+    def test_our_asiair_named_files_pass(self):
+        for p in [
+            "flavours/rpi/boxes/asiair-plus-cm4/box.json",
+            "var/lib/dpkg/info/nightbase-box-asiair-plus-cm4.list",
+            "boot/firmware/overlays/nightbase-asiair-plus.dtbo",
+        ]:
+            self.assertIsNone(check.why_forbidden(p), p)
+
+    def test_the_allow_list_lifts_broadcom_rules_for_exact_paths_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            lst = os.path.join(d, "allow.txt")
+            with open(lst, "w") as f:
+                f.write("/usr/lib/firmware/cypress/cyfmac43455-sdio.bin\n/usr/lib/firmware/brcm/BCM4345C0.hcd\n")
+            saved = set(check.ALLOWED_EXACT)
+            try:
+                check.load_allow_list(lst)
+                self.assertIsNone(check.why_forbidden("usr/lib/firmware/cypress/cyfmac43455-sdio.bin"))
+                self.assertIsNone(check.why_forbidden("./usr/lib/firmware/brcm/BCM4345C0.hcd"))
+                # another file in the same folder is still refused
+                self.assertIsNotNone(check.why_forbidden("usr/lib/firmware/brcm/fw_bcm43456c5_ag.bin"))
+                self.assertIsNotNone(check.why_forbidden("usr/lib/firmware/brcm/BCM4345C5.hcd"))
+                # ZWO's names and the Renesas file are refused even if listed
+                with open(lst, "a") as f:
+                    f.write("/opt/zwo/imager\n/usr/lib/libASICamera2.so.1\n")
+                check.load_allow_list(lst)
+                self.assertIsNotNone(check.why_forbidden("opt/zwo/imager"))
+                self.assertIsNotNone(check.why_forbidden("usr/lib/libASICamera2.so.1"))
+            finally:
+                check.ALLOWED_EXACT.clear()
+                check.ALLOWED_EXACT.update(saved)
+
     def test_tree_mode_finds_a_planted_file_and_skips_git(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, ".git", "objects"))

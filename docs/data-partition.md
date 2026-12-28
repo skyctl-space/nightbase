@@ -34,5 +34,22 @@ to stock means writing a fresh, empty FAT32 file system there (SkyCtl
 Imager's restore does it); whether the stock software accepts it is **not
 verified**.
 
+## Growing to the end of the disk (`data.grow_to_end`)
+
+A box whose image is a whole disk smaller than its storage (the `rpi` flavour:
+a 6.5 GiB image written to a 32 GB eMMC or an SD card) sets `grow_to_end` in
+`box.json`. At every boot `nightbase-data.service` then, if and only if the
+data partition is the **last** partition of the **same disk as the root file
+system**, already holds Nightbase's ext4 `data` file system and at least 64 MiB
+are free behind it: moves the GPT's backup header to the end of the disk
+(`sgdisk -e`), extends the partition (`sfdisk -N`), and grows the file system
+(`resize2fs`, online when it is already mounted). Anything else is left
+untouched with a line in the journal. It never formats: on these boxes the image
+already contains the file system. The boxes without the flag (the RK3568) never
+resize anything.
+
+On a 32 GB eMMC that leaves about 24 GiB for `/srv/data` after the 6 GiB root
+(`docs/box-asiair-plus-cm4.md`).
+
 **Not verified on hardware.** Tested against fakes only; eMMC write speed and
 wear are not measured.

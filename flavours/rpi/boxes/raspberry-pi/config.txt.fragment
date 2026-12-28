@@ -1,0 +1,3 @@
+# Nightbase, box raspberry-pi. NOT run on a real Pi.
+# Nothing is added here on purpose: no ASIAIR GPIO lines (those pins may belong to
+# a HAT), no overlays. Raspberry Pi OS's own config.txt above is left as shipped.

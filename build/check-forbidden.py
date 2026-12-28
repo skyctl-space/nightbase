@@ -80,11 +80,13 @@ FORBIDDEN_DIRS = [
 ASIAIR_NAME_ALLOWED = [
     "flavours/rockchip/boxes/asiair-plus-rk3568/",
     "flavours/rpi/boxes/asiair-plus-cm4/",
+    "docs/box-asiair-plus-",
 ]
 
 # A path component with one of these prefixes is also ours: the dpkg records of
-# our box packages (var/lib/dpkg/info/nightbase-box-asiair-plus-cm4.list ...).
-ASIAIR_COMPONENT_PREFIXES = ["nightbase-box-asiair-plus-"]
+# our box packages (var/lib/dpkg/info/nightbase-box-asiair-plus-cm4.list ...) and our
+# overlay (boot/firmware/overlays/nightbase-asiair-plus.dtbo).
+ASIAIR_COMPONENT_PREFIXES = ["nightbase-box-asiair-plus-", "nightbase-asiair-plus."]
 
 
 def normalise(path):

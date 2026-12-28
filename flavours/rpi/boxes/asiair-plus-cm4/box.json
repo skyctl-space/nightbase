@@ -1,0 +1,70 @@
+{
+  "$schema": "../../../../schema/box.schema.json",
+  "schema_version": 1,
+  "id": "asiair-plus-cm4",
+  "name": "ZWO ASIAIR Plus (Raspberry Pi CM4)",
+  "flavour": "rpi",
+  "verified_on_hardware": false,
+  "notes": "Never booted. Pins, the USB 3 controller and the antenna question come from OpenAstro's hardware notes (GPL-2.0, credited in NOTICE.md); nothing here has run on a real unit. Which of dc1 to dc4 is which socket on the case is not known.",
+  "soc": "brcm,bcm2711",
+  "partitions": {
+    "boot": "boot",
+    "root": "rootfs",
+    "seed": "seed",
+    "data": "data"
+  },
+  "seed": {
+    "partlabel": "seed",
+    "after_use": "zero"
+  },
+  "data": {
+    "partlabel": "data",
+    "fs_label": "data",
+    "filesystem": "ext4",
+    "mountpoint": "/srv/data",
+    "grow_to_end": true
+  },
+  "image": {
+    "kind": "disk",
+    "partition_table": "gpt",
+    "min_storage_gb": 8,
+    "partitions": [
+      {"role": "boot", "filesystem": "vfat", "size_mib": 512},
+      {"role": "root", "filesystem": "ext4", "size_mib": 6144},
+      {"role": "seed", "filesystem": "raw", "size_mib": 16},
+      {"role": "data", "filesystem": "ext4", "size_mib": 256, "grows_to_end_of_disk": true}
+    ]
+  },
+  "install": {"method": "rpiboot-usb-disk", "requires_full_backup": true, "opens_case": true, "notes": "The case is opened once to short the two nRPIBOOT pads; the installer then writes the whole eMMC as a USB disk (rpiboot) after a full backup of it."},
+  "firmware": [
+    {
+      "seed_name": "renesas_usb_fw.mem",
+      "install_as": ["renesas_usb_fw.mem"],
+      "for": "usb",
+      "required": false
+    }
+  ],
+  "boot_config": {
+    "file": "/boot/firmware/nightbase-user.txt",
+    "options": {
+      "antenna": {
+        "internal": ["dtparam=ant1"],
+        "external": ["dtparam=ant2"]
+      }
+    }
+  },
+  "radio": {
+    "wifi_interface": "wlan0",
+    "wifi_chip": "CM4 on-board Wi-Fi (Cypress CYW43455, brcmfmac), if the module has wireless: unverified",
+    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART): unverified",
+    "hotspot_bands": ["a", "bg"]
+  },
+  "power_outputs": [
+    {"id": "dc1", "name": "DC 1", "kind": "pwm", "of_node": "/pwm-dc1", "channel": 0, "can_dim": true, "period_ns": 10000000, "volts": 12, "pin": "GPIO12", "notes": "GPIO 12 is a hardware-PWM pin on the BCM2711 (inference, unverified); the base dims in software with the kernel's pwm-gpio driver"},
+    {"id": "dc2", "name": "DC 2", "kind": "pwm", "of_node": "/pwm-dc2", "channel": 0, "can_dim": true, "period_ns": 10000000, "volts": 12, "pin": "GPIO13", "notes": "GPIO 13 is a hardware-PWM pin (inference, unverified)"},
+    {"id": "dc3", "name": "DC 3", "kind": "pwm", "of_node": "/pwm-dc3", "channel": 0, "can_dim": false, "period_ns": 10000000, "volts": 12, "pin": "GPIO26", "notes": "GPIO 26 has no hardware PWM on the BCM2711 (inference, unverified): on or off only"},
+    {"id": "dc4", "name": "DC 4", "kind": "pwm", "of_node": "/pwm-dc4", "channel": 0, "can_dim": true, "period_ns": 10000000, "volts": 12, "pin": "GPIO18", "notes": "GPIO 18 is a hardware-PWM pin (inference, unverified); it shares PWM0 channel 0 with GPIO 12 in hardware, which is why the base uses software PWM"}
+  ],
+  "leds": [],
+  "buzzer": {"gpio": 19, "pin": "GPIO19", "notes": "piezo on GPIO 19 (OpenAstro: heard on a live unit); plain GPIO, not claimed by any driver"}
+}

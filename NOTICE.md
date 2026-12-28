@@ -37,6 +37,31 @@ What Nightbase uses from it, as facts, reimplemented:
 No file of that repository is copied here. No file of it is in any image.
 OpenAstro does not endorse Nightbase.
 
+### The ASIAIR Plus (Raspberry Pi CM4)
+
+The `asiair-plus-cm4` box uses facts from
+[open-astro/araos-zwo-asiair-plus-cm4](https://github.com/open-astro/araos-zwo-asiair-plus-cm4)
+(GPL-2.0; Joey Troy, OpenAstro, JT Astro): the module (CM4 with 32 GB eMMC), the
+four 12 V outputs on GPIO 12, 13, 26 and 18, the buzzer on GPIO 19, the USB 3
+controller (Renesas uPD72020x, `xhci-pci-renesas`, needing `renesas_usb_fw.mem`),
+and that the board is flashed through the CM4's USB boot with the nRPIBOOT pads
+shorted. Nightbase reimplements what it needs (its own overlay, its own
+`config.txt` lines, its own build); it copies none of that repository's scripts,
+and **does not use its copy of the Renesas firmware** (no stated licence): the
+firmware comes from the user's own backup through the seed. Where Nightbase
+differs on purpose: the 12 V outputs are driven low (off) at power-on.
+OpenAstro does not endorse Nightbase.
+
+## Raspberry Pi OS
+
+The `rpi` flavour's images are Raspberry Pi OS Lite (arm64, Debian 13), pinned
+by SHA-256 in `flavours/rpi/pins.env`, as published by Raspberry Pi Ltd. Its
+kernel (the Linux kernel, GPL-2.0, <https://github.com/raspberrypi/linux>),
+firmware and packages keep their own licences (`/usr/share/doc/*/copyright`,
+`LICENCE.broadcom` on the boot partition). Nightbase changes the image by
+installing its own packages and files and removing a few Raspberry Pi packages
+(`flavours/rpi/build/in-container.sh`); it is not endorsed by Raspberry Pi Ltd.
+
 ## Kernel
 
 The ASIAIR Plus image installs Armbian's `linux-image-current-rockchip64`
