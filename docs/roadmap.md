@@ -53,8 +53,8 @@ Raspberry Pi flavour (`docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md`):
   `dc1`..`dc4` are the sockets they are named after, and that the `pwm-gpio`
   overlay probes on Raspberry Pi's kernel; which pins can dim.
 - That the unit's USB 3 ports work after the seed installs
-  `renesas_usb_fw.mem` and `xhci_pci` is reloaded; where the stock system keeps it.
-- The antenna (`dtparam=ant1`/`ant2`) and whether the CM4 fitted has wireless.
+  `renesas_usb_fw.mem` and `xhci_pci` is reloaded; it is a file on the stock root partition (read from the owner's backup).
+- The CM4's antenna is external (`dtparam=ant2`, read from the stock backup): that the seed's `internal` choice overrides it; whether the CM4 fitted has wireless by part number; Bluetooth (off in stock).
 - Growing the data partition online at boot on a 32 GB eMMC.
 - That removing cloud-init, `userconf-pi` and the first-boot resize leaves a
   system that boots and has no login until the seed gives one.

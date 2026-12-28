@@ -145,6 +145,53 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(state["status"], "invalid")
         self.assertIn("checksum", state["error"])
 
+    def test_a_garbled_seed_is_refused_softly_not_with_a_crash(self):
+        # a good checksum over something that is not a tar archive
+        self.write_partition(seed.pack(b"this is not a tar archive" * 50))
+        rec = Recorder()
+        self.assertEqual(seed.apply(rec, self.box), 1)
+        state = json.loads(self.root.read(seed.STATE_FILE))
+        self.assertEqual(state["status"], "invalid")
+        self.assertEqual(rec.calls, [])
+        self.assertFalse(self.root.exists("/etc/hostname"))
+
+    def test_one_failing_setting_does_not_stop_the_others(self):
+        class Failing(Recorder):
+            def run(self, argv, input=None, check=True):
+                if argv[0] == "chpasswd":
+                    raise RuntimeError("chpasswd failed (1): refused")
+                return super().run(argv, input=input, check=check)
+
+        self.write_partition(seed.make(self.box, settings(), self.fwdir))
+        self.assertEqual(seed.apply(Failing(), self.box), 0)
+        state = json.loads(self.root.read(seed.STATE_FILE))
+        self.assertEqual(state["status"], "applied-with-errors")
+        self.assertTrue(any(f.startswith("password") for f in state["failed"]))
+        self.assertIn("hostname", state["settings"])
+        self.assertIn("hotspot", state["settings"])
+        self.assertEqual(self.root.read("/etc/hostname"), "scope-1\n")
+
+    def test_a_failing_firmware_write_still_applies_the_settings(self):
+        self.write_partition(seed.make(self.box, settings(), self.fwdir))
+        old = seed.install_firmware
+        seed.install_firmware = lambda box, fw: (_ for _ in ()).throw(OSError("disk full"))
+        try:
+            self.assertEqual(seed.apply(Recorder(), self.box), 0)
+        finally:
+            seed.install_firmware = old
+        state = json.loads(self.root.read(seed.STATE_FILE))
+        self.assertEqual(state["status"], "applied-with-errors")
+        self.assertIn("hostname", state["settings"])
+
+    def test_an_unwritable_state_file_does_not_crash(self):
+        self.write_partition(b"")
+        old = seed.write_atomic
+        seed.write_atomic = lambda *a, **k: (_ for _ in ()).throw(OSError("read-only file system"))
+        try:
+            self.assertEqual(seed.apply(Recorder(), self.box), 0)
+        finally:
+            seed.write_atomic = old
+
     def test_a_seed_for_another_box_is_refused(self):
         with self.assertRaises(seed.SeedError):
             seed.make(self.box, settings(box="another-box"), self.fwdir)

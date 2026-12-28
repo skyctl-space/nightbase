@@ -63,19 +63,29 @@ def run(runner=None, box=None):
     if not configured():
         log("no hotspot configured (the seed gives its name and password); nothing to start")
         return 0
-    box = box or load_box()
+    try:
+        box = box or load_box()
+    except SystemExit as e:
+        log("hotspot not started: %s" % e)
+        return 0
     try:
         with open(path_of(COUNTRY_FILE)) as f:
             country = f.read().strip()
         if country:
             runner.run(["iw", "reg", "set", country], check=False)
-    except FileNotFoundError:
+    except OSError:
         pass
     # Some systems (Raspberry Pi OS) keep Wi-Fi soft-blocked until a country is set.
     runner.run(["rfkill", "unblock", "wifi"], check=False)
-    runner.run(["nmcli", "connection", "up", PROFILE_ID])
-    os.makedirs(path_of(RUN_DIR), exist_ok=True)
-    runner.exec(dnsmasq_argv(box["radio"]["wifi_interface"]))
+    # The hotspot is independent of Ethernet: whatever fails here is logged and retried
+    # by the service (Restart=on-failure); eth0, SSH and Avahi never wait for it.
+    try:
+        runner.run(["nmcli", "connection", "up", PROFILE_ID])
+        os.makedirs(path_of(RUN_DIR), exist_ok=True)
+        runner.exec(dnsmasq_argv(box["radio"]["wifi_interface"]))
+    except (RuntimeError, OSError) as e:
+        log("hotspot not started: %s (Ethernet is not affected)" % e)
+        return 1
     return 0
 
 

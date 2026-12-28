@@ -5,7 +5,7 @@
   "name": "ZWO ASIAIR Plus (Raspberry Pi CM4)",
   "flavour": "rpi",
   "verified_on_hardware": false,
-  "notes": "Never booted. Pins, the USB 3 controller and the antenna question come from OpenAstro's hardware notes (GPL-2.0, credited in NOTICE.md); nothing here has run on a real unit. Which of dc1 to dc4 is which socket on the case is not known.",
+  "notes": "Never booted. Pins and the USB 3 controller come from OpenAstro's hardware notes (GPL-2.0, credited in NOTICE.md); the external antenna, the Wi-Fi firmware and renesas_usb_fw.mem (a file on the stock root partition) were read from the owner's stock backup on 2026-12-28 (nothing of it is copied here); nothing has run on a real unit. Which of dc1 to dc4 is which socket on the case is not known.",
   "soc": "brcm,bcm2711",
   "partitions": {
     "boot": "boot",
@@ -55,8 +55,8 @@
   },
   "radio": {
     "wifi_interface": "wlan0",
-    "wifi_chip": "CM4 on-board Wi-Fi (Cypress CYW43455, brcmfmac), if the module has wireless: unverified",
-    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART): unverified",
+    "wifi_chip": "CM4 on-board Wi-Fi (Cypress CYW43455, brcmfmac); the stock system carries the CYW43455 firmware; the module variant by part number is unconfirmed",
+    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART): stock config.txt disables it (pi3-disable-bt), so whether it works on this carrier is unknown",
     "hotspot_bands": ["a", "bg"]
   },
   "power_outputs": [

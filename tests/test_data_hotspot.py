@@ -77,6 +77,20 @@ class DataTests(unittest.TestCase):
             data.setup(rec, self.root.box)
         self.assertEqual(rec.ran("mkfs.ext4"), [])
 
+    def test_a_failing_grow_still_mounts_and_a_failing_tool_does_not_crash(self):
+        link = os.path.join(self.root.dir, "dev/disk/by-partlabel/asiair")
+        rec = self.recorder(fs_type="ext4", label="data")
+        old = data.grow_to_end
+        data.grow_to_end = lambda *a: (_ for _ in ()).throw(RuntimeError("sgdisk failed (4): boom"))
+        try:
+            box = dict(self.root.box)
+            box["data"] = dict(box["data"], grow_to_end=True)
+            self.assertEqual(data.setup(rec, box), 0)
+        finally:
+            data.grow_to_end = old
+        self.assertEqual(rec.ran("systemctl"), [["systemctl", "start", "srv-data.mount"]])
+        self.assertTrue(os.path.islink(link))
+
 
 class HotspotTests(unittest.TestCase):
     def setUp(self):
@@ -115,6 +129,19 @@ class HotspotTests(unittest.TestCase):
         self.assertIn("--port=0", argv)  # no DNS server
         self.assertIn("--dhcp-option=option:router", argv)  # empty: no default route
         self.assertIn("--dhcp-option=option:dns-server", argv)
+
+    def test_a_hotspot_that_cannot_start_fails_soft_and_never_runs_dhcp(self):
+        class NoRadio(Recorder):
+            def run(self, argv, input=None, check=True):
+                if argv[:3] == ["nmcli", "connection", "up"]:
+                    raise RuntimeError("nmcli failed (10): no Wi-Fi device found")
+                return super().run(argv, input=input, check=check)
+
+        self.root.write(seed.HOTSPOT_PROFILE, "x")
+        rec = NoRadio()
+        self.assertEqual(hotspot.run(rec, self.root.box), 1)  # the service retries; eth0 is untouched
+        self.assertEqual(rec.execs, [])
+        self.assertEqual([c for c in rec.calls if c[0] not in ("rfkill", "iw", "nmcli")], [])
 
 
 if __name__ == "__main__":

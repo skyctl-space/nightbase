@@ -7,6 +7,8 @@
 gpio=12,13,26,18=op,dl,pd
 # One software-PWM chip per port (the kernel's pwm-gpio driver): /pwm-dc1 .. /pwm-dc4.
 dtoverlay=nightbase-asiair-plus
-# Choices made in the seed or by writing this file on the boot partition
-# (dtparam=ant1 internal antenna, dtparam=ant2 external): unknown for this box.
+# External antenna: ZWO's own config.txt has dtparam=ant2 and the owner confirms the
+# board has an external antenna (2026-12-28). The seed's boot.antenna ("internal" writes
+# dtparam=ant1) goes to nightbase-user.txt, included below, so it is read after this line.
+dtparam=ant2
 include nightbase-user.txt

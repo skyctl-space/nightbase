@@ -31,6 +31,9 @@ On the Raspberry Pi CM4 version the Wi-Fi and Bluetooth firmware come with
 Raspberry Pi OS. What is missing is the **USB 3 controller's** firmware
 (`renesas_usb_fw.mem`, `for: "usb"` in `box.json`): not in the image, not
 required, and without it the USB 3 ports stay dead (`docs/box-asiair-plus-cm4.md`).
+On the stock system it is a regular file, `/lib/firmware/renesas_usb_fw.mem`
+(13,012 bytes), on the root partition (ext4, label `ROOTFS`, partition 2) of
+the person's backup: the installer reads it there.
 When it is in the seed it is installed at `/usr/lib/firmware/` and `xhci_pci` is
 reloaded.
 
@@ -88,7 +91,7 @@ Only regular files; anything else, or any other name, refuses the whole seed.
 | `login.password_hash` | a crypt(3) hash (`$y$` yescrypt or `$6$` SHA-512). **A plain password is refused.** | password of the user `astro` (console, SSH, sudo) |
 | `login.authorized_keys` | OpenSSH public key lines | `~astro/.ssh/authorized_keys` |
 | `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters, `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
-| `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot** |
+| `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot**; the CM4 box already has `dtparam=ant2` (external, as stock) by default |
 | `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
 
 Without `login`, the user `astro` stays locked: there is no default password.
@@ -106,3 +109,16 @@ nightbase-seed show seed.bin  # names and sizes, never the content
 `seed.bin` holds secrets: keep it private and delete it after writing it.
 `nightbase-seed make` is the reference implementation (`packages/nightbase/root/usr/lib/nightbase/nightbase/seed.py`);
 its output is deterministic for the same inputs.
+
+## When the seed is missing or invalid
+
+A seed problem never stops the boot or the network. With no seed (or none
+that is valid) the box comes up on Ethernet by DHCP, answers at
+`<hostname>.local` and has SSH on, but **login stays locked** (no password,
+no key) and there is no hotspot: `nightbase-seed` records the reason in
+`/var/lib/nightbase/seed.json` (`status`: `none`, `no-partition`, `invalid`
+with `error`, `applied`, or `applied-with-errors` with `failed`) and leaves an
+invalid seed on its partition. The way out is to write the image and a good
+seed again with the installer. A setting that fails to apply (a refused
+password hash, an unknown time zone) is skipped on its own; the others are
+still applied.

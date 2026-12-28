@@ -28,6 +28,28 @@ def read(path):
 
 
 class BoxFiles(unittest.TestCase):
+    def test_cm4_defaults_to_the_external_antenna_and_the_seed_can_switch_it(self):
+        frag = read(os.path.join(CM4, "config.txt.fragment"))
+        active = [l.strip() for l in frag.splitlines() if l.strip() and not l.startswith("#")]
+        self.assertIn("dtparam=ant2", active)
+        self.assertNotIn("dtparam=ant1", active)
+        # the user file is included after it, so the seed's choice is read last
+        self.assertLess(active.index("dtparam=ant2"), active.index("include nightbase-user.txt"))
+        options = box(CM4)["boot_config"]["options"]["antenna"]
+        self.assertEqual(options["internal"], ["dtparam=ant1"])
+        self.assertEqual(options["external"], ["dtparam=ant2"])
+
+    def test_the_image_build_brings_up_ethernet_without_a_seed_or_a_hotspot(self):
+        script = read(os.path.join(RPI, "build", "in-container.sh"))
+        self.assertIn("systemctl enable ssh.service NetworkManager.service avahi-daemon.service", script)
+        self.assertIn("nightbase-ethernet.nmconnection", script)
+        self.assertIn("chmod 0600", script)
+        profile = script.split("<<'NMC'")[1].split("\nNMC")[0]
+        self.assertIn("type=ethernet", profile)
+        self.assertIn("method=auto", profile)
+        self.assertNotIn("interface-name", profile)  # any wired port
+        self.assertNotIn("wifi", profile)
+
     def test_both_boxes_share_one_layout(self):
         a, b = box(CM4), box(PI)
         self.assertEqual(a["image"], b["image"])

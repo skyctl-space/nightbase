@@ -13,9 +13,10 @@ from it) and from Raspberry Pi's documentation of the CM4.
 | 12 V outputs | GPIO 12, 13, 26, 18 = `dc1`..`dc4` | pins from OpenAstro; **which port on the case is which is not known** |
 | Dimming | `dc1` (12), `dc2` (13), `dc4` (18) `can_dim: true`; `dc3` (26) on/off only | inference that 12, 13 and 18 are hardware-PWM pins on the BCM2711 and 26 is not; **unverified** |
 | Buzzer | GPIO 19 | OpenAstro heard it on a live unit; left a plain GPIO, claimed by no driver |
-| USB 3 | Renesas uPD72020x behind PCIe (`xhci-pci-renesas`), needs `renesas_usb_fw.mem` | OpenAstro; see below |
-| Wi-Fi, Bluetooth | the CM4's own radio (CYW43455) if the module has wireless | **not known**: the module variant fitted is not documented |
-| Antenna | internal or external (`dtparam=ant1` / `ant2`) | **unknown**, left as an option (below) |
+| USB 3 | Renesas uPD72020x behind PCIe (`xhci-pci-renesas`), needs `renesas_usb_fw.mem` | OpenAstro; the firmware is a **file** on the stock root partition, see below |
+| Wi-Fi | the CM4's own radio (CYW43455, `brcmfmac`) | the stock root file system carries the CYW43455 firmware (`brcmfmac43455`); the module variant is **still unconfirmed by part number** |
+| Bluetooth | the same chip over UART | stock `config.txt` has `pi3-disable-bt` (Bluetooth off), so **whether it works on this carrier is unknown** |
+| Antenna | **external** (`dtparam=ant2`) | **confirmed**: stock `config.txt` has `dtparam=ant2` and the owner confirms an external antenna (below) |
 | LEDs, button, fan | none known | not documented upstream |
 
 ## 12 V ports: all off at power-on
@@ -52,9 +53,11 @@ not in Debian 13's firmware packages or in `linux-firmware`).
 - **Not in the image, ever.** OpenAstro's copy has no stated licence and is not
   used. The forbidden-files check refuses the name.
 - **From the seed**: the installer (SkyCtl Imager) reads it from the **person's
-  own backup** of the stock system (whether the stock system holds it as a
-  file, or the controller has its own EEPROM, is **unconfirmed**) and puts it
-  in the seed as `firmware/renesas_usb_fw.mem`. At first boot the seed installs
+  own backup** of the stock system and puts it in the seed as
+  `firmware/renesas_usb_fw.mem`. In the owner's stock backup (2026-12-28) it is a
+  regular file, `/lib/firmware/renesas_usb_fw.mem` (13,012 bytes), on the root
+  partition (ext4, label `ROOTFS`, partition 2): a file, not an EEPROM
+  image. (The file itself is never committed here.) At first boot the seed installs
   it at `/usr/lib/firmware/renesas_usb_fw.mem` and reloads `xhci_pci`.
 - **Fallback, by hand**: Renesas distributes firmware for these controllers on its own
   site, under its own licence; the person gets the file for their chip
@@ -67,17 +70,32 @@ not in Debian 13's firmware packages or in `linux-firmware`).
 
 ## Antenna
 
-If ZWO's carrier uses the CM4's external antenna connector, `dtparam=ant2` is
-needed; whether it does is **unknown**. The default is the firmware's default
-(neither line written). It is an option, not a decision:
+**External.** ZWO's stock `config.txt` has `dtparam=ant2` and the owner confirms
+that the board has an external antenna (read from the stock backup, 2026-12-28).
+So `dtparam=ant2` is in this box's `config.txt` lines by default. The seed can
+still switch it:
 
 - in the seed: `"boot": {"antenna": "internal" | "external"}` writes
   `dtparam=ant1` or `dtparam=ant2` to `/boot/firmware/nightbase-user.txt`
-  (applied at the **next boot**); or
-- by writing that file on the boot partition from a computer; `config.txt`
-  includes it.
+  (applied at the **next boot**; the file is included after the box's own
+  lines, so it is read last). **Not verified on hardware** that a later
+  `dtparam=ant1` overrides the default `ant2`; if it does not, the file's
+  line has to be the only one, which is a change to this fragment; or
+- by writing that file on the boot partition from a computer.
 
-Open: read ZWO's `config.txt` in the person's backup and set the right default.
+## The stock system, as read from the owner's backup (2026-12-28)
+
+Nothing from the backup is in this repository; these are facts only.
+
+- **Disk**: MBR. `BOOT` (FAT, 100 MiB), `ROOTFS` (ext4, 6.5 GiB), `PI` (ext4,
+  512 MiB, `/home/pi`), and an extended partition holding `ASIAIR` (FAT, 20 GiB,
+  shared over Samba as the image storage) and swap (2 GiB).
+- **System**: Raspberry Pi OS of 2020-12-02 (Debian 10.7), kernel 5.10.27-v7l
+  (32-bit), read-only root.
+- **Stock `config.txt`**: `dtparam=ant2`; `dtoverlay=dwc2,dr_mode=otg`;
+  `pi3-disable-bt` (Bluetooth off); `enable_uart=1`; I2C on;
+  `gpio=18,12,13,26=op,dh,pu`: **ZWO drives the four 12 V lines HIGH at boot**.
+  Nightbase deliberately drives them **low** (`op,dl,pd`).
 
 ## Data partition on a 32 GB eMMC
 
@@ -110,7 +128,7 @@ system on your ASIAIR Plus today, use theirs.
 
 1. Does the unit's bootloader EEPROM boot a GPT disk?
 2. Which socket on the case is `dc1` .. `dc4`; do they switch with the lines low?
-3. Where does the stock system keep the Renesas firmware (or does the chip have its own)?
-4. Internal or external antenna; is the CM4 a wireless variant?
-5. Does the carrier use UART0 for something that conflicts with Bluetooth?
+3. ~~Where does the stock system keep the Renesas firmware?~~ Answered: a file on the stock root partition (above). Does the file work with Raspberry Pi's current kernel driver (unverified)?
+4. ~~Internal or external antenna~~ Answered: external. Is the module a wireless variant (part number)? The stock system carries the CYW43455 firmware.
+5. Stock disables Bluetooth (`pi3-disable-bt`): does Bluetooth work on this carrier, and does the carrier use UART0 for something that conflicts with it?
 6. LEDs, button, fan: none documented.

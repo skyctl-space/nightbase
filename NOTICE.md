@@ -52,6 +52,11 @@ firmware comes from the user's own backup through the seed. Where Nightbase
 differs on purpose: the 12 V outputs are driven low (off) at power-on.
 OpenAstro does not endorse Nightbase.
 
+The external antenna (`dtparam=ant2`), the stock disk layout and the place of
+`renesas_usb_fw.mem` were read by the project owner from their own backup of
+their ASIAIR Plus on 2026-12-28. Only those facts are used; no file from the
+backup is in this repository.
+
 ## Raspberry Pi OS
 
 The `rpi` flavour's images are Raspberry Pi OS Lite (arm64, Debian 13), pinned

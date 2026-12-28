@@ -53,3 +53,51 @@ On a 32 GB eMMC that leaves about 24 GiB for `/srv/data` after the 6 GiB root
 
 **Not verified on hardware.** Tested against fakes only; eMMC write speed and
 wear are not measured.
+
+## Sharing the data over the network (SMB)
+
+**Not verified on hardware; Nightbase ships no Samba.** The base installs no
+file server: a layer that wants one adds `samba` itself (and decides whether it
+runs at all). This is what such a layer should do. Nightbase has no hook for
+it; the share is the layer's own `/etc/samba/smb.conf`.
+
+**The file system does not matter to Samba.** Samba serves ext4 as well as
+anything. FAT32 or exFAT only matters for moving a disk between computers
+(Windows and macOS read them without help); it is no reason to keep the data
+on one. `/srv/data` stays ext4: a power cut on FAT can leave a recording
+damaged, ext4 has a journal, and exFAT is not even in every Linux kernel. To
+hand a recording to another computer, share it over the network or copy it to
+a stick.
+
+Settings a layer should use:
+
+- **Ownership and permissions.** `/srv/data` is owned by `astro`. Either map
+  one share user to `astro` (`force user = astro`, `force group = astro`,
+  `create mask = 0664`, `directory mask = 0775`, and a Samba password set with
+  `smbpasswd -a astro`, which is separate from the login password and from
+  the locked login), or serve **guest, read-only** (`guest ok = yes`,
+  `read only = yes`) for a box on a private network that only needs to hand
+  files out. Do not give a guest write access: anything that can reach the
+  box could then fill the disk. Never share the root file system.
+- **Per-share path and visibility.** Share `/srv/data` (or your application's
+  folder in it, `/srv/data/<app>/`), not `/srv`. Bind Samba to the interfaces
+  you mean (`interfaces`, `bind interfaces only = yes`); Nightbase's hotspot
+  gives no routing but its clients can still reach the box at 10.42.0.1.
+- **macOS metadata.** Macs write `._*` and `.DS_Store` files and want resource
+  forks and Time Machine hints. Use `vfs objects = catia fruit streams_xattr`,
+  `fruit:metadata = stream`, `fruit:model = MacSamba`, `fruit:nfs_aces = no`,
+  `fruit:wipe_intentionally_left_blank_rfork = yes`,
+  `fruit:delete_empty_adfiles = yes`. `streams_xattr` stores them as extended
+  attributes, which ext4 supports (mount options `user_xattr` is the default),
+  so no `._` files appear next to the recordings.
+- **Case-insensitive names.** Windows and macOS treat `IMG_1.FIT` and
+  `img_1.fit` as one file; ext4 does not. Keep `case sensitive = auto` (the
+  default) and do not rely on a name that differs only by case. The files an
+  application writes should have lower-case, unique names; set
+  `preserve case = yes`, `short preserve case = yes`.
+- **Other.** `server min protocol = SMB2` (or SMB3), `mdns name resolve`
+  through Avahi works already; advertise the share with an Avahi service file
+  (`_smb._tcp`) if the layer wants it to show up in Finder. The share and its
+  user are the layer's to document; a layer that stores secrets (the Samba
+  password) must not put them in the seed's settings (the seed has no field
+  for them).

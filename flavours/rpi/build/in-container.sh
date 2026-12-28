@@ -105,7 +105,31 @@ echo "== services"
 # rpi-resize and the SSH key regeneration are Raspberry Pi OS's first-boot jobs; Nightbase's
 # own (the data partition growth, nightbase-ssh-hostkeys) replace them.
 in_root systemctl mask rpi-eeprom-update.service rpi-resize.service regenerate_ssh_host_keys.service userconfig.service
-in_root systemctl enable ssh.service
+# Ethernet first (docs/network.md): the first boot must be reachable over Ethernet with DHCP,
+# SSH and <host>.local whatever the seed holds, and without the hotspot or Wi-Fi.
+in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service
+# Any wired interface, DHCP, retried for ever. Mode 0600 or NetworkManager ignores the file.
+install -d -m 0755 "$R/etc/NetworkManager/system-connections"
+cat > "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection" <<'NMC'
+# Nightbase: wired Ethernet by DHCP on any wired interface, no matter the seed.
+[connection]
+id=nightbase-ethernet
+uuid=3f5b2d52-6a0e-4c5e-9a7f-5d1e0f3a6c11
+type=ethernet
+autoconnect=true
+autoconnect-retries=0
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=default
+may-fail=true
+NMC
+chmod 0600 "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection"
 
 echo "== host name, release, fstab, kernel command line"
 echo nightbase > "$R/etc/hostname"
@@ -195,6 +219,12 @@ in_root /usr/sbin/nightbase-data status >/dev/null
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power/power.toml)" = "root:power 664" || { echo "power.toml: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power)" = "root:power 2775" || { echo "/etc/nightbase/power: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase)" = "root:root 755" || { echo "/etc/nightbase is not root-only" >&2; exit 1; }
+# Ethernet first-boot checks: no hotspot or Wi-Fi profile needed, wired DHCP profile present and readable by NM.
+test "$(in_root stat -c '%U:%G %a' /etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection)" = "root:root 600" || { echo "nightbase-ethernet profile: wrong owner or mode" >&2; exit 1; }
+for u in ssh NetworkManager avahi-daemon; do
+    in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
+done
+test ! -e "$R/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection" || { echo "a hotspot profile is in the image" >&2; exit 1; }
 test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }
 # Raspberry Pi OS carries a placeholder user (pi, uid 1000) with no shell; it must stay unusable.
 for u in $(in_root getent passwd | awk -F: '$3>=1000 && $3<60000 && $1!="astro" {print $1}'); do
