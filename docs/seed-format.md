@@ -88,11 +88,11 @@ Without `hotspot`, there is no hotspot.
 
 ```sh
 mkpasswd -m yescrypt          # prints the hash for login.password_hash
-nightbase-seed make --box boxes/asiair-plus-rk3568/box.json \
+nightbase-seed make --box flavours/rockchip/boxes/asiair-plus-rk3568/box.json \
     --settings settings.json --firmware-dir ./from-my-backup -o seed.bin
 nightbase-seed show seed.bin  # names and sizes, never the content
 ```
 
 `seed.bin` holds secrets: keep it private and delete it after writing it.
-`nightbase-seed make` is the reference implementation (`rootfs/usr/lib/nightbase/nightbase/seed.py`);
+`nightbase-seed make` is the reference implementation (`packages/nightbase/root/usr/lib/nightbase/nightbase/seed.py`);
 its output is deterministic for the same inputs.

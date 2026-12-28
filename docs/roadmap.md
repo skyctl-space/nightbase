@@ -5,7 +5,7 @@ what is next and what nobody has checked.
 
 ## Stage 1 (this repository today)
 
-- Repository layout, licences (MIT; GPL-2.0 only in `kernel/` and `boxes/*/dts/`).
+- Repository layout, licences (MIT; GPL-2.0 only in `flavours/*/kernel/` and `flavours/*/boxes/*/dts/`).
 - The box description schema (`schema/box.schema.json`) and the ASIAIR Plus
   (RK3568) box file.
 - The root file system build: Debian 13 from a pinned `snapshot.debian.org`
@@ -20,7 +20,7 @@ what is next and what nobody has checked.
 
 ## Next
 
-1. **The device tree** for the ASIAIR Plus in `boxes/asiair-plus-rk3568/dts/`
+1. **The device tree** for the ASIAIR Plus in `flavours/rockchip/boxes/asiair-plus-rk3568/dts/`
    (GPL-2.0), with the kernel's own `pwm-gpio` driver for the ports, and the
    **boot image** for the `boot` partition (kernel, device tree, initramfs).
    Then a first boot on a real unit, by the owner, with the way back to stock
@@ -43,6 +43,6 @@ what is next and what nobody has checked.
   `box.json`, and that reloading the modules after the seed works.
 - That the hotspot starts on this radio in 5 GHz on channel 36.
 - That `x-systemd.growfs` grows the root on the `rootfs` partition.
-- The kernel's configuration was read (`kernel/README.md`: `pwm-gpio` is a
+- The kernel's configuration was read (`flavours/rockchip/kernel/README.md`: `pwm-gpio` is a
   module, LEDs and keys are built in, `pwm-beeper` is off), but none of it
   has run on the box.

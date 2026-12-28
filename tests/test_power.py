@@ -180,7 +180,7 @@ class PowerTests(unittest.TestCase):
             self.assertEqual(self.root.channel(chip)["enable"], 0, pid)
 
     def test_the_layout_gives_the_group_the_file_and_one_directory_only(self):
-        with open(os.path.join(helpers.REPO, "rootfs/usr/lib/tmpfiles.d/nightbase.conf")) as f:
+        with open(os.path.join(helpers.REPO, "packages/nightbase/root/usr/lib/tmpfiles.d/nightbase.conf")) as f:
             tmpfiles = f.read().split("\n")
         self.assertIn("d /etc/nightbase/power 2775 root power -", tmpfiles)
         self.assertIn("z /etc/nightbase/power/power.toml 0664 root power -", tmpfiles)
@@ -188,12 +188,12 @@ class PowerTests(unittest.TestCase):
             parts = line.split()
             if len(parts) > 1 and parts[1].startswith("/etc/nightbase"):
                 self.assertTrue(parts[1].startswith("/etc/nightbase/power"), line)
-        etc = os.path.join(helpers.BOXES, "asiair-plus-rk3568", "rootfs", "etc", "nightbase")
+        etc = os.path.join(helpers.box_dir("asiair-plus-rk3568"), "files", "etc", "nightbase")
         self.assertTrue(os.path.islink(os.path.join(etc, "power.toml")))
         self.assertEqual(os.path.realpath(os.path.join(etc, "power.toml")), os.path.realpath(os.path.join(etc, "power", "power.toml")))
 
     def test_the_shipped_config_is_all_off(self):
-        path = os.path.join(helpers.BOXES, "asiair-plus-rk3568", "rootfs", "etc", "nightbase", "power", "power.toml")
+        path = os.path.join(helpers.box_dir("asiair-plus-rk3568"), "files", "etc", "nightbase", "power", "power.toml")
         with open(path) as f:
             self.root.write("/etc/nightbase/power/power.toml", f.read())
         states, problems = power.read_boot_states(power.ports())

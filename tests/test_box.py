@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from helpers import BOXES, SCHEMA, box_ids
+from helpers import SCHEMA, box_dir, box_ids
 
 try:
     import jsonschema
@@ -12,7 +12,7 @@ except ImportError:  # pragma: no cover
 
 
 def load(box):
-    with open(os.path.join(BOXES, box, "box.json")) as f:
+    with open(os.path.join(box_dir(box), "box.json")) as f:
         return json.load(f)
 
 

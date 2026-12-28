@@ -15,6 +15,10 @@ Usage:
   check-forbidden.py --tree DIR      a source tree (the .git folder is skipped)
   check-forbidden.py --tar FILE      a root file system tarball
   check-forbidden.py --dir DIR       an unpacked root file system
+  --allow-list FILE                  exact paths (one per line) owned by a distribution
+                                     package that may be redistributed; lifts the
+                                     Broadcom rules for those paths only
+  A whole-disk image is checked as its root tarball (the build extracts it).
 Exit status 0 when clean, 1 when a forbidden file was found, 2 on misuse.
 """
 
@@ -39,6 +43,9 @@ FORBIDDEN_NAMES = [
     "config_bcm*",
     # ZWO's kernel modules and vendor drivers.
     "bcmdhd*",
+    # Renesas uPD72020x USB 3 firmware: from the user's own backup (the seed) or a distribution package, never a copy taken from somewhere else.
+    "renesas_usb_fw*",
+    "upd720*",
     "pwm_gpio.ko*",
     "pwm_gpio_compat*",
     # Rockchip loader blobs and boot images taken from a unit.
@@ -71,9 +78,13 @@ FORBIDDEN_DIRS = [
 # Our own files whose names mention the box. Only the '*asiair*' rule is
 # lifted for these prefixes; every other rule still applies.
 ASIAIR_NAME_ALLOWED = [
-    "boxes/asiair-plus-rk3568/",
-    "usr/share/nightbase/boxes/asiair-plus-rk3568/",
+    "flavours/rockchip/boxes/asiair-plus-rk3568/",
+    "flavours/rpi/boxes/asiair-plus-cm4/",
 ]
+
+# A path component with one of these prefixes is also ours: the dpkg records of
+# our box packages (var/lib/dpkg/info/nightbase-box-asiair-plus-cm4.list ...).
+ASIAIR_COMPONENT_PREFIXES = ["nightbase-box-asiair-plus-"]
 
 
 def normalise(path):
@@ -83,18 +94,46 @@ def normalise(path):
     return p.lstrip("/")
 
 
+# Paths that a distribution package owns and that may be redistributed (for
+# example the Raspberry Pi flavour's Wi-Fi and Bluetooth firmware from Debian's
+# firmware-brcm80211 and bluez-firmware, which Raspberry Pi OS ships). Exact
+# paths only, read from a file the build wrote from dpkg's own file lists
+# (--allow-list). It lifts the Broadcom rules for those paths and nothing
+# else: a ZWO name is refused whatever the list says.
+ALLOWED_EXACT = set()
+BROADCOM_RULES = {"fw_bcm*", "nvram_ap*", "*.hcd", "brcmfmac*.bin", "brcmfmac*.txt", "brcmfmac*.clm_blob",
+                  "brcmfmac*.blob", "cyfmac*", "clm_bcm*", "config_bcm*", "bcmdhd*", "renesas_usb_fw*"}
+BROADCOM_DIRS = ("lib/firmware/brcm/", "usr/lib/firmware/brcm/", "lib/firmware/cypress/", "usr/lib/firmware/cypress/")
+
+
+def load_allow_list(path):
+    with open(path) as f:
+        for line in f:
+            p = normalise(line.strip())
+            if p:
+                ALLOWED_EXACT.add(p.lower())
+
+
 def why_forbidden(path):
     """Return a reason string if 'path' (relative, '/'-separated) is forbidden."""
     rel = normalise(path)
     low = rel.lower()
+    exact_ok = low in ALLOWED_EXACT
     for d in FORBIDDEN_DIRS:
         if low.startswith(d) and low != d.rstrip("/"):
+            if exact_ok and d in BROADCOM_DIRS:
+                continue
             return "inside %s" % d
     parts = [c for c in low.split("/") if c]
     for comp in parts:
         for pat in FORBIDDEN_NAMES:
             if fnmatch.fnmatchcase(comp, pat):
-                if pat == "*asiair*" and any((low + "/").startswith(a.lower()) for a in ASIAIR_NAME_ALLOWED):
+                if exact_ok and pat in BROADCOM_RULES:
+                    continue
+                if pat == "*asiair*" and (
+                    any((low + "/").startswith(a.lower()) for a in ASIAIR_NAME_ALLOWED)
+                    or any(comp.startswith(p) for p in ASIAIR_COMPONENT_PREFIXES)
+                ):
                     continue
                 return "name matches %s" % pat
     return None
@@ -122,8 +161,11 @@ def main(argv=None):
     g.add_argument("--tree")
     g.add_argument("--tar")
     g.add_argument("--dir")
+    ap.add_argument("--allow-list", help="file of exact paths a distribution package owns and may redistribute (Broadcom rules only)")
     args = ap.parse_args(argv)
 
+    if args.allow_list:
+        load_allow_list(args.allow_list)
     if args.tree:
         paths = walk_dir(args.tree, skip_git=True)
         what = "source tree " + args.tree

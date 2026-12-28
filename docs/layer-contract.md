@@ -20,3 +20,6 @@ release.
 Ways to build on it (section 15.3 of the design): install your packages on a
 running box with apt, or (later) build an image of your own with the layer
 tool from a pinned base release. The layer tool does not exist yet.
+
+All of this is installed by Nightbase's own packages (`nightbase` and
+`nightbase-box-<box>`), the same on every flavour (`docs/flavours.md`).

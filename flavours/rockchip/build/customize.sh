@@ -15,20 +15,16 @@ cp "$KERNEL_DEB" "$R/tmp/kernel.deb"
 in_root env DEBIAN_FRONTEND=noninteractive dpkg -i /tmp/kernel.deb
 rm -f "$R/tmp/kernel.deb"
 
-echo "== Nightbase files"
-# The shared layer, then the box's own files; owned by root, never group- or world-writable.
-for src in "$W/rootfs" "$W/boxes/$BOX/rootfs"; do
-    [ -d "$src" ] || continue
-    tar -C "$src" --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' -cf - . | tar -C "$R" -xpf - --no-overwrite-dir
-done
-install -D -m 0644 "$W/boxes/$BOX/box.json" "$R/usr/share/nightbase/box.json"
-install -D -m 0644 "$W/schema/box.schema.json" "$R/usr/share/nightbase/box.schema.json"
-install -D -m 0644 "$W/LICENSE" "$R/usr/share/doc/nightbase/LICENSE"
-install -D -m 0644 "$W/NOTICE.md" "$R/usr/share/doc/nightbase/NOTICE.md"
+echo "== Nightbase packages (shared by every flavour; the box's description is one of them)"
+mkdir -p "$R/tmp/nb"
+cp "$NB_DEBS"/*.deb "$R/tmp/nb/"
+in_root env DEBIAN_FRONTEND=noninteractive dpkg -i /tmp/nb/*.deb
+rm -rf "$R/tmp/nb"
+test -f "$R/usr/share/nightbase/box.json"
 find "$R/usr/lib/nightbase" -name '__pycache__' -prune -exec rm -rf {} +
 
 echo "== fstab, host name, apt sources"
-python3 - "$R" "$W/boxes/$BOX/box.json" <<'PY'
+python3 - "$R" "$R/usr/share/nightbase/box.json" <<'PY'
 import json, sys
 root, box_file = sys.argv[1], sys.argv[2]
 box = json.load(open(box_file))
@@ -66,25 +62,8 @@ KERNEL_VERSION=$KERNEL_VERSION
 KERNEL_DEB_SHA256=$KERNEL_DEB_SHA256
 EOF
 
-echo "== groups, the user astro (locked: no password until the seed gives one)"
-in_root systemd-sysusers
-GROUPS_WANTED="sudo power dialout plugdev netdev bluetooth video users"
-GROUPS_FOUND=""
-for g in $GROUPS_WANTED; do
-    if in_root getent group "$g" >/dev/null; then GROUPS_FOUND="$GROUPS_FOUND${GROUPS_FOUND:+,}$g"; fi
-done
-in_root useradd --create-home --shell /bin/bash --groups "$GROUPS_FOUND" --comment "Nightbase user" astro
-# power.toml: the tar above strips group write; the group exists now (sysusers).
-in_root chgrp power /etc/nightbase/power /etc/nightbase/power/power.toml
-in_root chmod 2775 /etc/nightbase/power
-in_root chmod 0664 /etc/nightbase/power/power.toml
-in_root passwd --lock astro >/dev/null
-in_root passwd --lock root >/dev/null
-
 echo "== services"
 in_root systemctl enable \
-    nightbase-seed.service nightbase-power.service nightbase-data.service \
-    nightbase-hotspot.service nightbase-ssh-hostkeys.service \
     ssh.service NetworkManager.service avahi-daemon.service bluetooth.service systemd-timesyncd.service
 mkdir -p "$R/var/log/journal"
 

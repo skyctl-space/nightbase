@@ -34,8 +34,8 @@ class ForbiddenPaths(unittest.TestCase):
     def test_ordinary_paths_pass(self):
         for p in [
             "usr/share/nightbase/box.json",
-            "boxes/asiair-plus-rk3568/box.json",
-            "boxes/asiair-plus-rk3568/dts/README.md",
+            "flavours/rockchip/boxes/asiair-plus-rk3568/box.json",
+            "flavours/rockchip/boxes/asiair-plus-rk3568/dts/README.md",
             "lib/firmware/regulatory.db",
             "lib/modules/6.18.43-current-rockchip64/kernel/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko",
             "usr/lib/aarch64-linux-gnu/libasound.so.2",

@@ -6,8 +6,8 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIBDIR = os.path.join(REPO, "rootfs", "usr", "lib", "nightbase")
-BOXES = os.path.join(REPO, "boxes")
+LIBDIR = os.path.join(REPO, "packages", "nightbase", "root", "usr", "lib", "nightbase")
+FLAVOURS = os.path.join(REPO, "flavours")
 SCHEMA = os.path.join(REPO, "schema", "box.schema.json")
 
 if LIBDIR not in sys.path:
@@ -22,5 +22,22 @@ def load_script(name, path):
     return mod
 
 
+def box_dirs():
+    """{box id: its folder}, over every flavour (flavours/<flavour>/boxes/<box>)."""
+    found = {}
+    for fl in sorted(os.listdir(FLAVOURS)):
+        boxes = os.path.join(FLAVOURS, fl, "boxes")
+        if not os.path.isdir(boxes):
+            continue
+        for b in sorted(os.listdir(boxes)):
+            if os.path.isfile(os.path.join(boxes, b, "box.json")):
+                found[b] = os.path.join(boxes, b)
+    return found
+
+
 def box_ids():
-    return sorted(d for d in os.listdir(BOXES) if os.path.isfile(os.path.join(BOXES, d, "box.json")))
+    return sorted(box_dirs())
+
+
+def box_dir(box):
+    return box_dirs()[box]

@@ -5,8 +5,8 @@
 | Path | Licence |
 |---|---|
 | everything not listed below | MIT, `LICENSE` |
-| `kernel/` | GPL-2.0, `kernel/LICENSE` |
-| `boxes/*/dts/` | GPL-2.0, the folder's `LICENSE` |
+| `flavours/*/kernel/` | GPL-2.0, the folder's `LICENSE` |
+| `flavours/*/boxes/*/dts/` | GPL-2.0, the folder's `LICENSE` |
 
 Code under GPL-2.0 stays in those folders. Nothing from a GPL-2.0 source is
 pasted into an MIT file. A file taken from another project keeps its own
@@ -41,7 +41,7 @@ OpenAstro does not endorse Nightbase.
 
 The ASIAIR Plus image installs Armbian's `linux-image-current-rockchip64`
 package, pinned by version and SHA-256 in
-`boxes/asiair-plus-rk3568/pins.env`. It is GPL-2.0; its source is Armbian's
+`flavours/rockchip/boxes/asiair-plus-rk3568/pins.env`. It is GPL-2.0; its source is Armbian's
 build framework (<https://github.com/armbian/build>) at the version in the
 package name, and the Linux kernel 6.18.43. Each build records the package
 URL and checksum.
