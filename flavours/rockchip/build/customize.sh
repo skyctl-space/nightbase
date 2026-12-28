@@ -6,7 +6,6 @@
 set -euo pipefail
 
 R=$1
-W=/work
 : "${BOX:?}" "${KERNEL_DEB:?}" "${SOURCE_DATE_EPOCH:?}"
 in_root() { chroot "$R" "$@"; }
 
@@ -18,7 +17,7 @@ rm -f "$R/tmp/kernel.deb"
 echo "== Nightbase packages (shared by every flavour; the box's description is one of them)"
 mkdir -p "$R/tmp/nb"
 cp "$NB_DEBS"/*.deb "$R/tmp/nb/"
-in_root env DEBIAN_FRONTEND=noninteractive dpkg -i /tmp/nb/*.deb
+in_root env DEBIAN_FRONTEND=noninteractive sh -c "dpkg -i /tmp/nb/*.deb"
 rm -rf "$R/tmp/nb"
 test -f "$R/usr/share/nightbase/box.json"
 find "$R/usr/lib/nightbase" -name '__pycache__' -prune -exec rm -rf {} +
