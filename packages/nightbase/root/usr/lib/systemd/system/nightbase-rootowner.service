@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: give the system's folders back to root if an image had them owned by a login user
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/data-partition.md
+DefaultDependencies=no
+# systemd-tmpfiles refuses to make a folder through a path a login user owns: repair first.
+After=systemd-remount-fs.service
+Before=systemd-tmpfiles-setup.service sysinit.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+ExecStart=/usr/sbin/nightbase-rootowner repair
+
+[Install]
+WantedBy=sysinit.target

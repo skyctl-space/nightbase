@@ -67,6 +67,7 @@ EOF
 
 echo "== forbidden-files check on the root file system"
 python3 "$W/build/check-forbidden.py" --tar "$OUT/rootfs.tar"
+python3 "$W/build/check-owners.py" --tar "$OUT/rootfs.tar"
 
 echo "== ext4 image for the root partition"
 python3 "$W/build/make-ext4.py" "$OUT/rootfs.tar" "$OUT/rootfs.ext4"
