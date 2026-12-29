@@ -55,9 +55,13 @@ CONSUMER = "nightbase-beep"
 # A beep is a number of ms, or (hz, ms) for its own tone; a gap is ms.
 PATTERNS = {
     "ready": [(1900, 50), 120, (1900, 50)],
-    "error": [(1900, 150), 100, (1200, 150)],  # placeholder: a falling two-note pair
+    "error": [(1200, 300), 150, (1200, 300)],
     "test": [150],
 }
+# the share of each tone period the line is high (0.05 to 0.5); less is softer. Chosen by ear.
+DUTY = {"ready": 0.25}
+DEFAULT_DUTY = 0.5
+MIN_DUTY, MAX_DUTY = 0.05, 0.5
 OFF_WORDS = {"false", "0", "off", "no", "disabled"}
 
 
@@ -157,6 +161,7 @@ class Guard:
     def __init__(self, line, clock=time.perf_counter, sleep=real_sleep, spin=spin_until):
         self.line, self.clock, self.sleep, self.spin = line, clock, sleep, spin
         self.spent = 0.0
+        self.sound = 0.0  # the time a tone has played, whatever its duty
         self._since = None
 
     def remaining(self):
@@ -182,25 +187,28 @@ class Guard:
             self.low()
         return True
 
-    def tone_for(self, seconds, hz):
-        """A square wave at `hz` for `seconds` (the line is high half of the time).
+    def tone_for(self, seconds, hz, duty=DEFAULT_DUTY):
+        """A square wave at `hz` for `seconds`, high for `duty` of each period.
 
-        Every edge is a deadline accumulated from the start (t += half), so the
-        frequency does not drift, and the wait for it is a busy-wait."""
-        half = 1.0 / (2 * hz)
-        t = self.clock()
-        end = t + min(seconds, MAX_ELEMENT_S)
+        Every edge is a deadline accumulated from the start (t += period), so the
+        frequency does not drift, and the wait for it is a busy-wait. The tones of
+        one run total at most MAX_HIGH_S of sound, whatever the duty."""
+        duty = min(max(duty, MIN_DUTY), MAX_DUTY)
+        period = 1.0 / hz
+        on = period * duty
+        t = start = self.clock()
+        end = t + max(0.0, min(seconds, MAX_ELEMENT_S, MAX_HIGH_S - self.sound))
         try:
-            while t + half <= end and self.remaining() >= half:
+            while t + period <= end and self.remaining() >= on:
                 self._since = self.clock()
                 self.line.set(True)
-                t += half
-                self.spin(t)
+                self.spin(t + on)
                 self.low()
-                t += half
+                t += period
                 self.spin(t)
         finally:
             self.low()
+            self.sound += max(0.0, self.clock() - start)
 
 
 # -- configuration ----------------------------------------------------------------
@@ -297,13 +305,13 @@ def parse_pattern(text):
 # -- playing ------------------------------------------------------------------------
 
 
-def play(guard, pattern_ms, mode, hz):
+def play(guard, pattern_ms, mode, hz, duty=DEFAULT_DUTY):
     for i, item in enumerate(pattern_ms):
         item_hz, ms = item if isinstance(item, tuple) else (None, item)
         seconds = min(ms / 1000.0, MAX_ELEMENT_S)
         if i % 2 == 0:
             if mode == "tone":
-                guard.tone_for(seconds, item_hz or hz)
+                guard.tone_for(seconds, item_hz or hz, duty)
             else:
                 guard.high_for(seconds)
         else:
@@ -351,7 +359,7 @@ def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.per
     try:
         line = opener(gpio)
         guard = Guard(line, clock, sleep, spin or (lambda d: spin_until(d, clock)))
-        play(guard, pat, mode, hz)
+        play(guard, pat, mode, hz, DUTY.get(kind, DEFAULT_DUTY) if not pattern else DEFAULT_DUTY)
     except _Stop:
         log("beep: interrupted")
         code = 143

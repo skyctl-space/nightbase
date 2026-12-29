@@ -116,15 +116,31 @@ class BeepTests(unittest.TestCase):
         self.run_beep("test", pattern="50,50,80")
         self.assertEqual([d for _, d in self.lines[0].pulses()], [0.05, 0.08])
 
-    def test_ready_and_error_have_distinct_tones(self):
+    def test_ready_is_soft_1900_hz_and_error_is_two_long_1200_hz(self):
         self.run_beep("ready")
-        halves = {round(d * 2 * 1900) for _, d in self.lines[0].pulses()}
-        self.assertEqual(halves, {1})  # every pulse is half a 1900 Hz period
+        for _, d in self.lines[0].pulses():  # high for 25% of a 1900 Hz period
+            self.assertAlmostEqual(d, 0.25 / 1900, places=7)
+        self.assertAlmostEqual(self.clock.now, 0.05 + 0.12 + 0.05, places=2)
         self.run_beep("error")
-        durs = [d for _, d in self.lines[1].pulses()]
-        self.assertAlmostEqual(durs[0], 1 / 3800, places=6)
-        self.assertAlmostEqual(durs[-1], 1 / 2400, places=6)
+        line = self.lines[1]
+        for _, d in line.pulses():  # 50% of a 1200 Hz period
+            self.assertAlmostEqual(d, 0.5 / 1200, places=7)
+        self.assertEqual(len(line.pulses()), 2 * 360)  # two 300 ms beeps
         self.assertNotEqual(beep.PATTERNS["ready"], beep.PATTERNS["error"])
+        self.assertTrue(line.ends_low())
+
+    def test_the_duty_cycle_is_clamped_and_edges_stay_on_the_grid(self):
+        g = beep.Guard(FakeLine(self.clock), self.clock, self.clock.sleep, self.clock.spin)
+        g.tone_for(0.01, 1000, duty=0.9)  # clamped to 0.5
+        g.tone_for(0.01, 1000, duty=0.0)  # clamped to 0.05
+        durs = [d for _, d in g.line.pulses()]
+        self.assertAlmostEqual(durs[0], 0.0005, places=7)
+        self.assertAlmostEqual(durs[-1], 0.00005, places=7)
+
+    def test_the_sound_is_capped_at_one_second_whatever_the_duty(self):
+        self.run_beep("test", pattern="1900:500,10,1900:500,10,1900:500,10,1900:500")
+        self.assertLessEqual(self.clock.now, 1.0 + 0.03 + 1e-6)
+        self.assertTrue(self.lines[0].ends_low())
 
     def test_a_pattern_gives_a_tone_per_beep_and_keeps_the_caps(self):
         self.assertEqual(beep.parse_pattern("1900:50,120,1200:150"), [(1900, 50), 120, (1200, 150)])

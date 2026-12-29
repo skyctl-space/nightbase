@@ -12,7 +12,7 @@ been run on hardware.**
 | Name | Sound |
 |---|---|
 | `ready` | two beeps of 50 ms at 1900 Hz with a 120 ms gap |
-| `error` | two beeps, a falling pair (1900 then 1200 Hz on a passive buzzer; placeholder) |
+| `error` | two long low beeps (1200 Hz, 300 ms each, 150 ms gap, on a passive buzzer) |
 | `test` | one beep (150 ms) |
 
 `--pattern` is milliseconds, alternating beep and silence (`50,120,50` is the
@@ -74,10 +74,12 @@ the line high gives only a click. A tone made with `time.sleep()` half-periods s
 like noise (sleep jitter of about 100 us); a tone timed by a busy-wait on
 `time.perf_counter()` sounded clean. 1500 Hz sounded best at first, 2000 and 2700 are fine, 4000 is too piercing; the owner
 then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 50 ms at 1900 Hz with a
-120 ms gap; the error beep is a falling pair, 1900 then 1200 Hz, 150 ms each with a 100 ms gap
-(a placeholder until the owner picks the final notes). A pattern may give a beep its own tone
-(`--pattern 1900:50,120,1200:150`); `--tone` overrides every tone. So the tone loop toggles, then spins until the next
-half-period deadline, with the deadline accumulated (`t += half`) so it never drifts.
+120 ms gap, high for only 25% of each period (softer, less metallic than 50%); the error beep
+is two long low beeps, 1200 Hz, 300 ms each with a 150 ms gap, duty 50%. All chosen by ear on a live
+unit, 2026-12-29. The duty is per pattern (0.05 to 0.5, default 0.5); total sound is capped at 1 s.
+A pattern may give a beep its own tone (`--pattern 1900:50,120,1200:150`); `--tone` overrides every tone.
+The tone loop sets the line high, spins until the on-time ends, sets it low, and spins until the next
+period deadline, with the deadline accumulated (`t += period`) so it never drifts.
 It runs at normal priority, needs no realtime scheduling, and costs one core for the
 length of the beep (well under a second). The safety rules are unchanged: a plain
 gpiod output only, the line ends low and released, 1 s in total, 500 ms per beep.
