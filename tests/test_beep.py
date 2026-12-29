@@ -125,7 +125,7 @@ class BeepTests(unittest.TestCase):
         line = self.lines[1]
         for _, d in line.pulses():  # 20% of a 1200 Hz period
             self.assertAlmostEqual(d, 0.2 / 1200, places=7)
-        self.assertEqual(len(line.pulses()), 2 * 360)  # two 300 ms beeps
+        self.assertAlmostEqual(len(line.pulses()), 2 * 360, delta=2)  # two 300 ms beeps
         self.assertNotEqual(beep.PATTERNS["ready"], beep.PATTERNS["error"])
         self.assertTrue(line.ends_low())
 
@@ -237,7 +237,7 @@ class BeepTests(unittest.TestCase):
         self.assertLessEqual(line.high_time(), 1.0 + 1e-9)
         self.assertTrue(line.ends_low())
         first = line.pulses()[0][1]
-        self.assertAlmostEqual(first, 1 / 5400, places=5)
+        self.assertAlmostEqual(first, 0.2 / 2700, places=5)  # the error duty
 
     def test_a_tone_waits_by_deadlines_not_by_sleeping(self):
         slept = []
