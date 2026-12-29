@@ -193,7 +193,7 @@ def add(name, runner=None, user_ids=None):
         os.makedirs(path_of(point), mode=0o755, exist_ok=True)
         for read_only in (False, True):
             mount_type, opts = options_for(fs, uid, gid, read_only)
-            code, _ = runner.run(["systemd-mount", "--collect", "--quiet", "--type=" + mount_type, "--options=" + opts,
+            code, _ = runner.run(["systemd-mount", "--collect", "--quiet", "--fsck=no", "--type=" + mount_type, "--options=" + opts,
                                   "--description=Removable drive %s (%s)" % (label, name), dev, point], check=False)
             if code == 0:
                 log("%s (%s, %s) mounted at %s%s" % (dev, fs, label, point, " read-only: it could not be mounted read-write" if read_only else ""))
