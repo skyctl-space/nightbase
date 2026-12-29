@@ -191,7 +191,7 @@ class SeedOnCm4(unittest.TestCase):
         finally:
             other.close()
 
-    def test_renesas_firmware_goes_to_the_firmware_folder_and_reloads_usb(self):
+    def test_renesas_firmware_goes_to_the_firmware_folder_and_the_controller_is_probed_not_unloaded(self):
         blob = os.urandom(256)
         installed = seed.install_firmware(self.box, {"renesas_usb_fw.mem": blob})
         with open(self.root.p("/usr/lib/firmware/renesas_usb_fw.mem"), "rb") as f:
@@ -199,6 +199,10 @@ class SeedOnCm4(unittest.TestCase):
         os.makedirs(self.root.p("/sys/module/xhci_pci"))
         rec = Recorder()
         seed.reload_modules(installed, rec)
+        self.assertEqual(rec.calls, [])  # a device with a "probe" entry is probed again by address, no module unload
+        for f in installed:
+            f.pop("probe")
+        seed.reload_modules(installed, rec)  # the module path, for a firmware without one
         self.assertEqual(rec.calls, [["modprobe", "-r", "xhci_pci"], ["modprobe", "-r", "xhci_pci_renesas"], ["modprobe", "xhci_pci"]])
 
     def test_without_the_firmware_nothing_is_installed_or_reloaded(self):

@@ -41,7 +41,8 @@
       "seed_name": "renesas_usb_fw.mem",
       "install_as": ["renesas_usb_fw.mem"],
       "for": "usb",
-      "required": false
+      "required": false,
+      "probe": {"bus": "pci", "ids": ["1912:0014", "1912:0015"]}
     }
   ],
   "boot_config": {

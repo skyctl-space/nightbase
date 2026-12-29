@@ -17,6 +17,7 @@ release.
 | Locked out? | a file `ssh_authorized_keys` on the boot partition (`/boot/firmware/`) adds public keys for `astro` at the next boot, key login only | `docs/network.md` |
 | Names | `<hostname>.local` answers (Avahi) and other `.local` names resolve (`libnss-mdns`) | `docs/network.md` |
 | Bluetooth | BlueZ installed, `bluetooth.service` enabled, rfkill block cleared at boot on boxes with a Bluetooth chip | `docs/network.md` |
+| Firmware from the seed, installed before udev coldplug | `/usr/lib/firmware/`, `nightbase-seed-firmware.service`; a `probe` entry in `box.json`'s `firmware` names the device to probe again | `docs/seed-format.md` |
 | First-boot result | `/var/lib/nightbase/seed.json` (no secrets) | `docs/seed-format.md` |
 | Packages | Debian 13 `main` from `deb.debian.org`; add your own apt source | |
 

@@ -118,7 +118,17 @@
           "seed_name": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
           "install_as": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._,-]*(/[A-Za-z0-9._,-]+)*$"}},
           "for": {"enum": ["wifi", "bluetooth", "usb", "other"]},
-          "required": {"type": "boolean"}
+          "required": {"type": "boolean"},
+          "probe": {
+            "type": "object",
+            "description": "The device this file is for, so that it can be probed again if its driver failed before the file was there (vendor:device, lower case hex).",
+            "additionalProperties": false,
+            "required": ["bus", "ids"],
+            "properties": {
+              "bus": {"const": "pci"},
+              "ids": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[0-9a-f]{4}:[0-9a-f]{4}$"}}
+            }
+          }
         }
       }
     },

@@ -225,7 +225,10 @@ def install_firmware(box, firmware):
             continue
         for target in f["install_as"]:
             write_atomic(path_of("/usr/lib/firmware/" + target), data, 0o644)
-        installed.append({"name": f["seed_name"], "for": f["for"], "sha256": hashlib.sha256(data).hexdigest()})
+        entry = {"name": f["seed_name"], "for": f["for"], "sha256": hashlib.sha256(data).hexdigest()}
+        if f.get("probe"):
+            entry["probe"] = f["probe"]
+        installed.append(entry)
     return installed
 
 
@@ -317,8 +320,60 @@ def apply_settings(s, box, runner, failed=None):
     return applied
 
 
+def reprobe_devices(installed, runner=None):
+    """Probe again, and only, the devices a just-installed firmware file is for, whose driver
+    gave up for lack of the file (a device with no driver bound). Writing the address to the
+    bus's drivers_probe asks the kernel to try the drivers again; nothing else is touched.
+    Returns the addresses asked."""
+    asked = []
+    for f in installed:
+        probe = f.get("probe")
+        if not probe or probe.get("bus") != "pci":
+            continue
+        wanted = {i.lower() for i in probe["ids"]}
+        base = path_of("/sys/bus/pci/devices")
+        try:
+            addrs = sorted(os.listdir(base))
+        except OSError:
+            addrs = []
+        for addr in addrs:
+            try:
+                with open(os.path.join(base, addr, "vendor")) as fh:
+                    vendor = fh.read().strip().lower()[2:]
+                with open(os.path.join(base, addr, "device")) as fh:
+                    device = fh.read().strip().lower()[2:]
+            except OSError:
+                continue
+            if "%s:%s" % (vendor, device) not in wanted:
+                continue
+            if os.path.lexists(os.path.join(base, addr, "driver")):
+                log("%s (%s:%s) already has a driver; left alone" % (addr, vendor, device))
+                continue
+            try:
+                with open(path_of("/sys/bus/pci/drivers_probe"), "w") as fh:
+                    fh.write(addr)
+                asked.append(addr)
+                log("%s (%s:%s) had no driver; probed again now that %s is installed" % (addr, vendor, device, f["name"]))
+            except OSError as e:
+                log("could not probe %s again: %s" % (addr, e))
+    return asked
+
+
+def check_firmware(box):
+    """Warn, in the log, about a firmware file the box wants that is not installed."""
+    missing = []
+    for f in box.get("firmware", []):
+        for target in f["install_as"]:
+            if not os.path.exists(path_of("/usr/lib/firmware/" + target)):
+                missing.append((f, target))
+                log("%s: firmware %s (%s) is not in /usr/lib/firmware%s" % (
+                    "WARNING" if f["required"] else "warning", target, f["for"],
+                    "" if f["required"] else " (optional; the %s hardware stays unusable without it)" % f["for"]))
+    return missing
+
+
 def reload_modules(installed, runner):
-    for kind in sorted({f["for"] for f in installed}):
+    for kind in sorted({f["for"] for f in installed if not f.get("probe")}):
         entry = MODULES_FOR.get(kind)
         if not entry:
             continue
@@ -370,6 +425,50 @@ def already_done():
         return False
 
 
+def find_seed_device(box, runner):
+    """The seed partition without udev (the early unit runs before udev's coldplug): the
+    by-partlabel link if it is there, else the kernel's own device nodes through blkid."""
+    label = box["seed"]["partlabel"]
+    link = path_of("/dev/disk/by-partlabel/" + label)
+    if os.path.exists(link):
+        return link
+    try:
+        _, out = runner.run(["blkid", "-t", "PARTLABEL=" + label, "-o", "device"], check=False)
+    except OSError:
+        return None
+    for line in out.splitlines():
+        if line.strip():
+            return path_of(line.strip())
+    return None
+
+
+def early_firmware(runner=None, box=None):
+    """Install only the firmware files, before udev's coldplug, so the first probe of the
+    device finds them. Changes nothing else and leaves the seed for 'apply'. Never fails the boot."""
+    runner = runner or Runner()
+    if already_done():
+        return 0
+    box = box or load_box()
+    dev = find_seed_device(box, runner)
+    if not dev or not os.path.exists(dev):
+        log("early firmware: no seed partition yet; 'apply' will look again")
+        return 0
+    try:
+        with open(dev, "rb") as f:
+            hdr = read_header(f)
+            if hdr is None:
+                return 0
+            _, length, digest = hdr
+            payload = read_payload(f, length, digest)
+        content = unpack_members(payload, box)
+        installed = install_firmware(box, content["firmware"])
+    except Exception as e:  # noqa: BLE001
+        log("early firmware not installed: %s" % e)
+        return 0
+    log("early firmware installed before udev coldplug: %s" % (", ".join(f["name"] for f in installed) or "none"))
+    return 0
+
+
 def apply(runner=None, box=None):
     runner = runner or Runner()
     if already_done():
@@ -416,6 +515,7 @@ def apply(runner=None, box=None):
         failed.append("retire: %s" % e)
         log("seed partition not retired: %s" % e)
     try:
+        reprobe_devices(installed, runner)
         reload_modules(installed, runner)
     except Exception as e:  # noqa: BLE001
         failed.append("modules: %s" % e)
@@ -463,6 +563,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="nightbase-seed", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("apply")
+    sub.add_parser("firmware")
+    sub.add_parser("check")
     mk = sub.add_parser("make")
     mk.add_argument("--box", required=True)
     mk.add_argument("--settings", required=True)
@@ -474,6 +576,11 @@ def main(argv=None):
     try:
         if args.cmd == "apply":
             return apply()
+        if args.cmd == "firmware":
+            return early_firmware()
+        if args.cmd == "check":
+            check_firmware(load_box())
+            return 0
         if args.cmd == "make":
             with open(args.box) as f:
                 box = json.load(f)
