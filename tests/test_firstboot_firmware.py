@@ -156,5 +156,91 @@ class CM4(unittest.TestCase):
         self.assertEqual(f["probe"], {"bus": "pci", "ids": ["1912:0014", "1912:0015"]})
 
 
+class EveryBoot(CM4):
+    """Second and later boots: the seed is used up, the file is on the root partition, and the
+    driver probed (from the initramfs) before it could see it."""
+
+    def done(self):
+        self.root.write(seed.STATE_FILE, '{"status": "applied"}')
+
+    def test_a_failed_probe_is_probed_again_at_every_boot(self):
+        self.done()
+        self.root.write("/usr/lib/firmware/" + FW, b"x")
+        self.pci("0000:01:00.0", "1912", "0014", bound=False)
+        self.assertEqual(seed.reprobe_boot(Recorder(), self.box), 0)
+        self.assertEqual(self.probed(), "0000:01:00.0")
+
+    def test_a_bound_controller_is_left_alone(self):
+        self.done()
+        self.root.write("/usr/lib/firmware/" + FW, b"x")
+        self.pci("0000:01:00.0", "1912", "0015", bound=True)
+        rec = Recorder()
+        seed.reprobe_boot(rec, self.box)
+        self.assertEqual(self.probed(), "")
+        self.assertEqual(rec.calls, [])
+
+    def test_without_the_file_it_logs_and_does_nothing(self):
+        import io
+        import contextlib
+        self.pci("0000:01:00.0", "1912", "0014", bound=False)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(seed.reprobe_boot(Recorder(), self.box), 0)
+        self.assertEqual(self.probed(), "")
+        self.assertIn(FW + " is not installed", err.getvalue())
+
+    def test_another_box_does_nothing(self):
+        other = FakeRoot("asiair-plus-rk3568")
+        try:
+            os.makedirs(other.p("/sys/bus/pci/devices/0000:01:00.0"), exist_ok=True)
+            rec = Recorder()
+            self.assertEqual(seed.reprobe_boot(rec, other.box), 0)
+            self.assertEqual(rec.calls, [])
+        finally:
+            other.close()
+            os.environ["NIGHTBASE_ROOT"] = self.root.dir
+
+    def test_no_such_device_is_fine(self):
+        self.root.write("/usr/lib/firmware/" + FW, b"x")
+        self.assertEqual(seed.reprobe_boot(Recorder(), self.box), 0)
+
+    def test_the_initramfs_is_refreshed_once_per_change(self):
+        self.root.write("/usr/lib/firmware/" + FW, b"one")
+        rec = Recorder()
+        seed.refresh_initramfs(rec, self.box)
+        self.assertEqual(rec.ran("update-initramfs"), [["update-initramfs", "-u"]])
+        seed.refresh_initramfs(rec, self.box)
+        self.assertEqual(len(rec.ran("update-initramfs")), 1)
+        self.root.write("/usr/lib/firmware/" + FW, b"two")
+        seed.refresh_initramfs(rec, self.box)
+        self.assertEqual(len(rec.ran("update-initramfs")), 2)
+
+    def test_a_failed_initramfs_update_is_tried_again_next_boot(self):
+        self.root.write("/usr/lib/firmware/" + FW, b"one")
+        rec = Recorder({("update-initramfs",): (1, "")})
+        seed.refresh_initramfs(rec, self.box)
+        self.assertFalse(self.root.exists(seed.INITRAMFS_MARKER))
+
+    def test_no_firmware_no_initramfs_update(self):
+        rec = Recorder()
+        seed.refresh_initramfs(rec, self.box)
+        self.assertEqual(rec.calls, [])
+
+    def test_units_hook_and_ordering(self):
+        u = unit("nightbase-usb-reprobe.service")
+        for a in ("systemd-udev-trigger.service", "local-fs.target", "nightbase-seed.service"):
+            self.assertIn(a, u["After"])
+        self.assertIn("sysinit.target", u["Before"])
+        self.assertIn("/usr/sbin/nightbase-seed reprobe", u["ExecStart"][0])
+        hook = os.path.join(helpers.REPO, "packages", "nightbase", "root", "usr", "share", "initramfs-tools", "hooks", "nightbase-firmware")
+        self.assertTrue(os.access(hook, os.X_OK))
+        with open(hook) as f:
+            self.assertIn(FW, f.read())
+        with open(os.path.join(helpers.REPO, "packages", "nightbase", "postinst")) as f:
+            pi = f.read()
+        self.assertIn("nightbase-usb-reprobe.service", pi)
+        self.assertIn("nightbase-initramfs-firmware.service", pi)
+
+
 if __name__ == "__main__":
     unittest.main()

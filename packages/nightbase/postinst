@@ -15,7 +15,7 @@ if [ "$1" = configure ]; then
         passwd --lock astro >/dev/null
     fi
     passwd --lock root >/dev/null 2>&1 || true
-    systemctl enable nightbase-seed-firmware.service nightbase-seed.service nightbase-power.service nightbase-data.service \
+    systemctl enable nightbase-seed-firmware.service nightbase-usb-reprobe.service nightbase-initramfs-firmware.service nightbase-seed.service nightbase-power.service nightbase-data.service \
         nightbase-hotspot.service nightbase-ssh-hostkeys.service nightbase-ssh-recovery.service nightbase-radio.service >/dev/null 2>&1 || true
 fi
 exit 0

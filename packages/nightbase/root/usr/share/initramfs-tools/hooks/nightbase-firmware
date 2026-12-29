@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Nightbase: the USB 3 controller's driver probes from the initramfs and asks for its firmware
+# there, before the root partition's /lib/firmware is visible. Put the file in, when installed.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+for f in renesas_usb_fw.mem; do
+    for dir in /lib/firmware /usr/lib/firmware; do
+        if [ -f "$dir/$f" ]; then
+            mkdir -p "${DESTDIR}/lib/firmware"
+            cp -L "$dir/$f" "${DESTDIR}/lib/firmware/$f"
+            break
+        fi
+    done
+done
+exit 0
