@@ -59,6 +59,7 @@ it. If you want a working system on your ASIAIR Plus today, use theirs.
 | 12 V power ports: links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, a boot-state service reading `/etc/nightbase/power/power.toml` (writable by group `power`) | `docs/power.md` | **all ports off by default**; tested against a fake sysfs only |
 | First boot: Wi-Fi and Bluetooth firmware from **your own backup**, host name, login and hotspot, through a "seed" an installer writes to the box | `docs/seed-format.md` | tested against fake partitions only |
 | A data partition: ext4, label `data`, at `/srv/data`, formatted only when you asked for it; on the `rpi` flavour grown to the end of the disk at boot | `docs/data-partition.md` | tested against fakes only |
+| Removable drives: a card or a stick plugged in is mounted at `/media/astro/<label>` (FAT, exFAT, NTFS, ext4; never the root disk; never formatted or checked), unmounted with `systemd-umount` | `docs/removable-drives.md` | tested against fakes only |
 | A hotspot (`10.42.0.1/24`, DHCP, no routing) with the name and password you chose; Ethernet by DHCP; `<hostname>.local` | `docs/network.md` | no hotspot exists until you give it a name and password |
 | SSH with **no default password**: one user, `astro`, locked until the seed gives a password hash or a key; host keys made on each box | `docs/network.md` | |
 | What a layer (your software, or SkyCtl) may rely on | `docs/layer-contract.md` | |

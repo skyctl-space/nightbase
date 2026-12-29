@@ -1,7 +1,7 @@
 Section: admin
 Priority: optional
 Depends: python3 (>= 3.11), systemd, e2fsprogs, util-linux, fdisk, gdisk, network-manager, dnsmasq-base, iw, avahi-daemon, openssh-server, sudo
-Recommends: nightbase-box
+Recommends: nightbase-box, polkitd
 Description: Nightbase: the shared base of astronomy boxes
  The 12 V power layer, the first-boot seed, the hotspot, the data partition
  rules and the box description schema, the same on every flavour of

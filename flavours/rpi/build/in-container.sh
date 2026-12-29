@@ -109,9 +109,9 @@ in_root systemctl mask rpi-eeprom-update.service rpi-resize.service regenerate_s
 # SSH and <host>.local whatever the seed holds, and without the hotspot or Wi-Fi.
 # Bluetooth (BlueZ), and mDNS lookups so the box resolves other .local names (a layer finds
 # mounts and cameras that way). Raspberry Pi OS Lite has them; install what is missing.
-if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill python3-libgpiod >/dev/null 2>&1; then
+if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill python3-libgpiod polkitd >/dev/null 2>&1; then
     in_root env DEBIAN_FRONTEND=noninteractive apt-get update
-    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez libnss-mdns avahi-daemon rfkill python3-libgpiod
+    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez libnss-mdns avahi-daemon rfkill python3-libgpiod polkitd
 fi
 grep -Eq '^hosts:.*mdns4_minimal' "$R/etc/nsswitch.conf" || { echo "nsswitch.conf has no mdns4_minimal" >&2; exit 1; }
 in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service bluetooth.service
@@ -248,6 +248,16 @@ in_root systemd-analyze verify --man=no \
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
+in_root /usr/sbin/nightbase-media status >/dev/null
+# Removable drives (docs/removable-drives.md): the udev rule parses, the two units and the polkit rule are in the image, polkit is installed.
+in_root udevadm verify /usr/lib/udev/rules.d/90-nightbase-media.rules
+for f in /usr/lib/systemd/system/nightbase-media@.service /usr/lib/systemd/system/nightbase-media-remove@.service \
+         /usr/share/polkit-1/rules.d/50-nightbase-media.rules /usr/lib/tmpfiles.d/nightbase.conf; do
+    test -f "$R$f" || { echo "removable drives: $f is missing" >&2; exit 1; }
+done
+grep -q '^d /media/astro ' "$R/usr/lib/tmpfiles.d/nightbase.conf" || { echo "removable drives: no /media/astro in tmpfiles" >&2; exit 1; }
+test -x "$R/usr/lib/polkit-1/polkitd" || test -x "$R/usr/libexec/polkitd" || { echo "removable drives: polkitd is not installed (systemd-umount needs it)" >&2; exit 1; }
+in_root sh -c 'ls /lib/modules/*/kernel/fs/exfat/exfat.ko* /lib/modules/*/kernel/fs/fat/vfat.ko* >/dev/null 2>&1' || echo "warning: the kernel has no exfat or vfat module: those cards will not mount" >&2
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power/power.toml)" = "root:power 664" || { echo "power.toml: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power)" = "root:power 2775" || { echo "/etc/nightbase/power: wrong owner or mode" >&2; exit 1; }
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase)" = "root:root 755" || { echo "/etc/nightbase is not root-only" >&2; exit 1; }

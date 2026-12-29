@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: mount the removable drive %I under /media
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/removable-drives.md
+BindsTo=dev-%i.device
+After=dev-%i.device local-fs.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120
+ExecStart=/usr/sbin/nightbase-media add %I

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: clean up after the removable drive %I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nightbase-media remove %I
