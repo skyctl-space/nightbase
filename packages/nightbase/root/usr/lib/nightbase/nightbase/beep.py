@@ -31,6 +31,7 @@ means on).
 
 Usage:
   nightbase-beep [ready|error|test] [--pattern ON,OFF,ON,...] [--tone HZ]
+  (in a pattern a beep may be HZ:MS, e.g. 1900:50,120,1200:150, its own tone)
 """
 
 import argparse
@@ -51,9 +52,10 @@ DEFAULT_TONE_HZ = 1900
 CONSUMER = "nightbase-beep"
 
 # milliseconds, alternating on, off, on, ...
+# A beep is a number of ms, or (hz, ms) for its own tone; a gap is ms.
 PATTERNS = {
-    "ready": [80, 80, 80],
-    "error": [200, 150, 200, 150, 200],
+    "ready": [(1900, 50), 120, (1900, 50)],
+    "error": [(1900, 150), 100, (1200, 150)],  # placeholder: a falling two-note pair
     "test": [150],
 }
 OFF_WORDS = {"false", "0", "off", "no", "disabled"}
@@ -274,11 +276,20 @@ def drive_mode(box, tone_arg):
 
 
 def parse_pattern(text):
+    """`ON,OFF,ON,...` in ms; a beep (an even place) may be `HZ:MS` for its own tone."""
+    parts = []
     try:
-        parts = [int(x) for x in text.split(",") if x.strip() != ""]
+        for n, x in enumerate(x.strip() for x in text.split(",")):
+            if x == "":
+                continue
+            if ":" in x and len(parts) % 2 == 0:
+                hz, ms = x.split(":", 1)
+                parts.append((valid_hz(hz), int(ms)))
+            else:
+                parts.append(int(x))
     except ValueError:
-        raise BeepError("pattern is milliseconds separated by commas, like 120,120,120")
-    if not parts or len(parts) > 15 or any(p < 0 for p in parts):
+        raise BeepError("pattern is milliseconds separated by commas, like 120,120,120 (a beep may be HZ:MS)")
+    if not parts or len(parts) > 15 or any((p[1] if isinstance(p, tuple) else p) < 0 for p in parts):
         raise BeepError("pattern needs 1 to 15 times, none negative")
     return parts
 
@@ -287,11 +298,12 @@ def parse_pattern(text):
 
 
 def play(guard, pattern_ms, mode, hz):
-    for i, ms in enumerate(pattern_ms):
+    for i, item in enumerate(pattern_ms):
+        item_hz, ms = item if isinstance(item, tuple) else (None, item)
         seconds = min(ms / 1000.0, MAX_ELEMENT_S)
         if i % 2 == 0:
             if mode == "tone":
-                guard.tone_for(seconds, hz)
+                guard.tone_for(seconds, item_hz or hz)
             else:
                 guard.high_for(seconds)
         else:
@@ -322,6 +334,8 @@ def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.per
             return 0
         mode, hz = drive_mode(box, tone)
         pat = parse_pattern(pattern) if pattern else PATTERNS[kind]
+        if tone is not None:  # `--tone` is one tone for everything
+            pat = [p[1] if isinstance(p, tuple) else p for p in pat]
     except BeepError as e:
         log("beep: %s" % e)
         return 2

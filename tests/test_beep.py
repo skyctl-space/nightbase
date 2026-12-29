@@ -101,13 +101,13 @@ class BeepTests(unittest.TestCase):
         self.assertEqual(self.run_beep("ready"), 0)
         line = self.lines[0]
         self.assertEqual(len(line.pulses()), 2)
-        self.assertEqual([d for _, d in line.pulses()], [0.08, 0.08])
+        self.assertEqual([d for _, d in line.pulses()], [0.05, 0.05])
         self.assertTrue(line.ends_low() and line.released)
 
     def test_error_is_three_and_test_is_one(self):
         self.make_active()
         self.run_beep("error")
-        self.assertEqual(len(self.lines[0].pulses()), 3)
+        self.assertEqual(len(self.lines[0].pulses()), 2)
         self.run_beep("test")
         self.assertEqual(len(self.lines[1].pulses()), 1)
 
@@ -115,6 +115,27 @@ class BeepTests(unittest.TestCase):
         self.make_active()
         self.run_beep("test", pattern="50,50,80")
         self.assertEqual([d for _, d in self.lines[0].pulses()], [0.05, 0.08])
+
+    def test_ready_and_error_have_distinct_tones(self):
+        self.run_beep("ready")
+        halves = {round(d * 2 * 1900) for _, d in self.lines[0].pulses()}
+        self.assertEqual(halves, {1})  # every pulse is half a 1900 Hz period
+        self.run_beep("error")
+        durs = [d for _, d in self.lines[1].pulses()]
+        self.assertAlmostEqual(durs[0], 1 / 3800, places=6)
+        self.assertAlmostEqual(durs[-1], 1 / 2400, places=6)
+        self.assertNotEqual(beep.PATTERNS["ready"], beep.PATTERNS["error"])
+
+    def test_a_pattern_gives_a_tone_per_beep_and_keeps_the_caps(self):
+        self.assertEqual(beep.parse_pattern("1900:50,120,1200:150"), [(1900, 50), 120, (1200, 150)])
+        for bad in ("50:50", "1900:x", "10:50", "1900:50,120:30"):
+            with self.assertRaises(beep.BeepError):
+                beep.parse_pattern(bad)
+        self.run_beep("test", pattern="1900:9000,10,1200:9000,10,1000:9000")
+        line = self.lines[0]
+        self.assertLessEqual(line.high_time(), 1.0 + 1e-9)
+        self.assertTrue(line.ends_low())
+        self.assertLessEqual(self.clock.now, 0.5 + 0.01 + 0.5 + 0.01 + 0.5 + 1e-6)
 
     def test_a_bad_pattern_does_not_touch_the_line(self):
         self.assertEqual(self.run_beep("test", pattern="a,b"), 2)

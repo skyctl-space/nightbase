@@ -11,11 +11,11 @@ been run on hardware.**
 
 | Name | Sound |
 |---|---|
-| `ready` | two short beeps (80 ms each, an 80 ms gap) |
-| `error` | three beeps (200 ms each) |
+| `ready` | two beeps of 50 ms at 1900 Hz with a 120 ms gap |
+| `error` | two beeps, a falling pair (1900 then 1200 Hz on a passive buzzer; placeholder) |
 | `test` | one beep (150 ms) |
 
-`--pattern` is milliseconds, alternating beep and silence (`80,80,80` is the
+`--pattern` is milliseconds, alternating beep and silence (`50,120,50` is the
 `ready` pattern). `nightbase-beep-ready.service` plays `ready` once per boot, after
 `multi-user.target`; its `ExecStart` has a `-` so a missing buzzer, a busy line or
 a missing library never fails the boot.
@@ -73,8 +73,10 @@ The ASIAIR Plus CM4's buzzer is passive (verified 2026-12-29 by the owner): hold
 the line high gives only a click. A tone made with `time.sleep()` half-periods sounded
 like noise (sleep jitter of about 100 us); a tone timed by a busy-wait on
 `time.perf_counter()` sounded clean. 1500 Hz sounded best at first, 2000 and 2700 are fine, 4000 is too piercing; the owner
-then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 80 ms with an
-80 ms gap. So the tone loop toggles, then spins until the next
+then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 50 ms at 1900 Hz with a
+120 ms gap; the error beep is a falling pair, 1900 then 1200 Hz, 150 ms each with a 100 ms gap
+(a placeholder until the owner picks the final notes). A pattern may give a beep its own tone
+(`--pattern 1900:50,120,1200:150`); `--tone` overrides every tone. So the tone loop toggles, then spins until the next
 half-period deadline, with the deadline accumulated (`t += half`) so it never drifts.
 It runs at normal priority, needs no realtime scheduling, and costs one core for the
 length of the beep (well under a second). The safety rules are unchanged: a plain
