@@ -115,6 +115,10 @@ if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill >/dev/null 2>&1; then
 fi
 grep -Eq '^hosts:.*mdns4_minimal' "$R/etc/nsswitch.conf" || { echo "nsswitch.conf has no mdns4_minimal" >&2; exit 1; }
 in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service bluetooth.service
+# systemd-rfkill restores the radios' saved soft-block state at every boot. A blocked wlan state
+# left in the image by the build would keep Wi-Fi off; nightbase-radio unblocks it again once a
+# country is set, and saves the new state itself. Ship none.
+rm -f "$R"/var/lib/systemd/rfkill/*wlan* "$R"/var/lib/systemd/rfkill/*:wlan
 # Any wired interface, DHCP, retried for ever. Mode 0600 or NetworkManager ignores the file.
 install -d -m 0755 "$R/etc/NetworkManager/system-connections"
 cat > "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection" <<'NMC'

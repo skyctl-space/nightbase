@@ -65,9 +65,13 @@ What happens to Wi-Fi:
   manager is up; if it cannot (no radio, no firmware), it logs, retries every
   10 s and Ethernet is not affected.
 - Wi-Fi stays soft-blocked by rfkill on Raspberry Pi OS until a regulatory
-  country is set, and Nightbase does not guess one: only a seed hotspot (which
-  carries its country) unblocks it. With no hotspot the radio is left blocked
-  (a layer sets a country, `iw reg set XX`, then `rfkill unblock wifi`).
+  country is set, and Nightbase does not guess one. When the seed gave a country
+  (`/etc/nightbase/network.d/country`), `nightbase-radio.service` applies it
+  (`iw reg set`) and runs `rfkill unblock wifi` at every boot, **whether or not
+  the hotspot is switched on**, so a layer with its own Wi-Fi manager gets a
+  usable radio. With no country the radio is left blocked (a layer sets a
+  country, `iw reg set XX`, then `rfkill unblock wifi`). The image ships no
+  saved wlan block state in `/var/lib/systemd/rfkill/`.
 - Bluetooth is not part of the hotspot: on boxes with a Bluetooth chip
   (`radio.bluetooth_chip` in `box.json`) `nightbase-radio.service` runs
   `rfkill unblock bluetooth` at every boot (fail soft), before `bluetooth.service`
