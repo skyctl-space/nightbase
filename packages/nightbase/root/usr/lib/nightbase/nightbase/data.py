@@ -42,20 +42,27 @@ def _mounted_sources():
         return set()
 
 
-def relocate_backup_gpt(runner):
+def relocate_backup_gpt(runner, data_dev=None):
     """Put the backup GPT header at the last sector of the root disk, when it is not there.
 
     An image laid out for a few GB and written to a bigger eMMC or card has its backup header
     in the middle of the disk (the kernel says "Alternate GPT header not at the end of the
     disk"). Only the header and the backup table move; no partition and no file system is
     touched. Idempotent: a disk whose header is at the end is not written. Never raises.
+
+    The disk is found from the data partition first (it is the partition the grow is about, and
+    its name is known), then from the root file system: on a kernel started with root=PARTUUID,
+    findmnt can answer "/dev/root", which lsblk does not know.
     """
     try:
-        code, out = runner.run(["findmnt", "-nvo", "SOURCE", "/"], check=False)
-        root_dev = out.strip()
-        disk = _disk_of(runner, root_dev) if root_dev else ""
+        disk = _disk_of(runner, data_dev) if data_dev else ""
+        root_dev = ""
         if not disk:
-            log("backup GPT header not checked: cannot tell the root disk")
+            code, out = runner.run(["findmnt", "-nvo", "SOURCE", "/"], check=False)
+            root_dev = out.strip()
+            disk = _disk_of(runner, root_dev) if root_dev else ""
+        if not disk:
+            log("backup GPT header not checked: cannot tell the root disk (root %s, data %s)" % (root_dev or "?", data_dev or "?"))
             return False
         diskdev = "/dev/" + disk
         code, out = runner.run(["blockdev", "--getsz", diskdev], check=False)
@@ -87,7 +94,7 @@ def setup(runner=None, box=None):
     d = box["data"]
     if d.get("grow_to_end"):
         # Before anything reads the table: the grow below then sees the whole disk.
-        relocate_backup_gpt(runner)
+        relocate_backup_gpt(runner, os.path.realpath(path_of("/dev/disk/by-partlabel/" + d["partlabel"])))
     link = path_of("/dev/disk/by-partlabel/" + d["partlabel"])
     request = path_of(DATA_REQUEST)
     if not os.path.exists(link):

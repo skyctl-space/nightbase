@@ -33,6 +33,11 @@ class BackupGpt(unittest.TestCase):
         self.assertEqual(r.ran("sgdisk"), [["sgdisk", "-e", "/dev/mmcblk0"]])
         self.assertEqual(r.ran("sfdisk", "--relocate"), [])
 
+    def test_the_data_partition_names_the_disk_when_root_is_dev_root(self):
+        r = rec(14198750, {("findmnt",): (0, "/dev/root\n"), ("lsblk", "-ndo", "PKNAME", "/dev/root"): (1, "")})
+        self.assertTrue(data.relocate_backup_gpt(r, "/dev/mmcblk0p4"))
+        self.assertEqual(r.ran("sgdisk"), [["sgdisk", "-e", "/dev/mmcblk0"]])
+
     def test_a_header_at_the_end_is_not_written(self):
         r = rec(TOTAL - 34)
         self.assertFalse(data.relocate_backup_gpt(r))
@@ -65,7 +70,7 @@ class BackupGpt(unittest.TestCase):
             self.assertTrue(box["data"].get("grow_to_end"))
             order = []
             old_r, old_g = data.relocate_backup_gpt, data.grow_to_end
-            data.relocate_backup_gpt = lambda runner: order.append("relocate")
+            data.relocate_backup_gpt = lambda *a: order.append("relocate")
             data.grow_to_end = lambda *a: order.append("grow")
             try:
                 root.write("/dev/disk/by-partlabel/" + box["data"]["partlabel"], b"")
