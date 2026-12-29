@@ -15,12 +15,17 @@ from nightbase import beep
 class Clock:
     def __init__(self):
         self.now = 0.0
+        self.spins = []
 
     def __call__(self):
         return self.now
 
     def sleep(self, s):
         self.now += s
+
+    def spin(self, deadline):
+        self.spins.append(deadline)
+        self.now = max(self.now, deadline)
 
 
 class FakeLine:
@@ -85,24 +90,68 @@ class BeepTests(unittest.TestCase):
         return make
 
     def run_beep(self, *a, opener=None, **kw):
-        return beep.beep(*a, opener=opener or self.opener(), clock=self.clock, sleep=self.clock.sleep, **kw)
+        return beep.beep(*a, opener=opener or self.opener(), clock=self.clock, sleep=self.clock.sleep, spin=self.clock.spin, **kw)
+
+    def make_active(self):
+        box = dict(self.root.box, buzzer={"gpio": 19})
+        self.root.write("/usr/share/nightbase/box.json", json.dumps(box))
 
     def test_ready_is_two_short_beeps(self):
+        self.make_active()
         self.assertEqual(self.run_beep("ready"), 0)
         line = self.lines[0]
         self.assertEqual(len(line.pulses()), 2)
-        self.assertEqual([d for _, d in line.pulses()], [0.12, 0.12])
+        self.assertEqual([d for _, d in line.pulses()], [0.05, 0.05])
         self.assertTrue(line.ends_low() and line.released)
 
     def test_error_is_three_and_test_is_one(self):
+        self.make_active()
         self.run_beep("error")
-        self.assertEqual(len(self.lines[0].pulses()), 3)
+        self.assertEqual(len(self.lines[0].pulses()), 2)
         self.run_beep("test")
         self.assertEqual(len(self.lines[1].pulses()), 1)
 
     def test_a_custom_pattern(self):
+        self.make_active()
         self.run_beep("test", pattern="50,50,80")
         self.assertEqual([d for _, d in self.lines[0].pulses()], [0.05, 0.08])
+
+    def test_ready_is_soft_1900_hz_and_error_is_two_long_1200_hz(self):
+        self.run_beep("ready")
+        for _, d in self.lines[0].pulses():  # high for 25% of a 1900 Hz period
+            self.assertAlmostEqual(d, 0.25 / 1900, places=7)
+        self.assertAlmostEqual(self.clock.now, 0.05 + 0.12 + 0.05, places=2)
+        self.run_beep("error")
+        line = self.lines[1]
+        for _, d in line.pulses():  # 20% of a 1200 Hz period
+            self.assertAlmostEqual(d, 0.2 / 1200, places=7)
+        self.assertAlmostEqual(len(line.pulses()), 2 * 360, delta=2)  # two 300 ms beeps
+        self.assertNotEqual(beep.PATTERNS["ready"], beep.PATTERNS["error"])
+        self.assertTrue(line.ends_low())
+
+    def test_the_duty_cycle_is_clamped_and_edges_stay_on_the_grid(self):
+        g = beep.Guard(FakeLine(self.clock), self.clock, self.clock.sleep, self.clock.spin)
+        g.tone_for(0.01, 1000, duty=0.9)  # clamped to 0.5
+        g.tone_for(0.01, 1000, duty=0.0)  # clamped to 0.05
+        durs = [d for _, d in g.line.pulses()]
+        self.assertAlmostEqual(durs[0], 0.0005, places=7)
+        self.assertAlmostEqual(durs[-1], 0.00005, places=7)
+
+    def test_the_sound_is_capped_at_one_second_whatever_the_duty(self):
+        self.run_beep("test", pattern="1900:500,10,1900:500,10,1900:500,10,1900:500")
+        self.assertLessEqual(self.clock.now, 1.0 + 0.03 + 1e-6)
+        self.assertTrue(self.lines[0].ends_low())
+
+    def test_a_pattern_gives_a_tone_per_beep_and_keeps_the_caps(self):
+        self.assertEqual(beep.parse_pattern("1900:50,120,1200:150"), [(1900, 50), 120, (1200, 150)])
+        for bad in ("50:50", "1900:x", "10:50", "1900:50,120:30"):
+            with self.assertRaises(beep.BeepError):
+                beep.parse_pattern(bad)
+        self.run_beep("test", pattern="1900:9000,10,1200:9000,10,1000:9000")
+        line = self.lines[0]
+        self.assertLessEqual(line.high_time(), 1.0 + 1e-9)
+        self.assertTrue(line.ends_low())
+        self.assertLessEqual(self.clock.now, 0.5 + 0.01 + 0.5 + 0.01 + 0.5 + 1e-6)
 
     def test_a_bad_pattern_does_not_touch_the_line(self):
         self.assertEqual(self.run_beep("test", pattern="a,b"), 2)
@@ -177,6 +226,7 @@ class BeepTests(unittest.TestCase):
         self.assertTrue(self.lines[0].ends_low())
 
     def test_one_element_is_at_most_500_ms(self):
+        self.make_active()
         self.run_beep("test", pattern="9000")
         self.assertEqual(self.lines[0].pulses()[0][1], 0.5)
 
@@ -187,7 +237,47 @@ class BeepTests(unittest.TestCase):
         self.assertLessEqual(line.high_time(), 1.0 + 1e-9)
         self.assertTrue(line.ends_low())
         first = line.pulses()[0][1]
-        self.assertAlmostEqual(first, 1 / 5400, places=5)
+        self.assertAlmostEqual(first, 0.2 / 2700, places=5)  # the error duty
+
+    def test_a_tone_waits_by_deadlines_not_by_sleeping(self):
+        slept = []
+        real = self.clock.sleep
+        self.clock.sleep = lambda s: (slept.append(s), real(s))
+        self.run_beep("test", tone=1500)
+        self.assertGreater(len(self.clock.spins), 100)
+        self.assertEqual(slept, [])  # no gap and no half-period was slept
+
+    def test_a_tone_toggles_twice_f_times_duration_without_drift(self):
+        self.run_beep("test", pattern="100", tone=1500)
+        line = self.lines[0]
+        self.assertEqual(sum(1 for _, v in line.events if v), 150)
+        self.assertTrue(line.ends_low())
+        half = 1 / 3000
+        for k, (t, v) in enumerate(line.events[:300]):  # the rest are redundant lows
+            self.assertAlmostEqual(t, k * half, places=9)  # every edge on its accumulated deadline
+        self.assertAlmostEqual(self.clock.spins[-1], 0.1, places=9)
+
+    def test_a_tone_with_late_spins_catches_up_instead_of_stretching(self):
+        # the clock jumps a little past each deadline: the next deadline stays on the grid
+        class Late(Clock):
+            def spin(self, deadline):
+                self.spins.append(deadline)
+                self.now = max(self.now, deadline) + 0.00005
+        self.clock = Late()
+        self.run_beep("test", pattern="100", tone=1500)
+        grid = [round(d * 3000, 6) for d in self.clock.spins]
+        self.assertEqual(grid, [float(i + 1) for i in range(len(grid))])
+
+    def test_a_tone_ends_low_when_the_wait_is_interrupted(self):
+        class Boom(Clock):
+            def spin(self, deadline):
+                if len(self.spins) == 5:
+                    raise beep._Stop()
+                super().spin(deadline)
+        self.clock = Boom()
+        self.assertEqual(self.run_beep("test", tone=1500), 143)
+        self.assertTrue(self.lines[0].ends_low())
+        self.assertTrue(self.lines[0].released)
 
     def test_a_tone_out_of_range_is_refused(self):
         for hz in (0, 50, 30000):
@@ -209,8 +299,19 @@ class BeepTests(unittest.TestCase):
         self.root.write("/usr/share/nightbase/box.json", json.dumps(box))
         self.assertEqual(beep.drive_mode(box, None), ("tone", 3000))
 
+    def test_a_passive_box_plays_a_tone_at_its_tone_hz_by_default(self):
+        box = dict(self.root.box, buzzer={"gpio": 19, "kind": "passive", "tone_hz": 1900})
+        self.root.write("/usr/share/nightbase/box.json", json.dumps(box))
+        self.run_beep("test")
+        self.assertAlmostEqual(self.lines[0].pulses()[0][1], 1 / 3800, places=6)
+
+    def test_the_cm4_box_is_passive_at_1900_hz(self):
+        self.assertEqual(beep.drive_mode(self.root.box, None), ("tone", 1900))
+        self.assertEqual(beep.drive_mode(self.root.box, 2000), ("tone", 2000))
+
     def test_the_default_is_held_high(self):
-        self.assertEqual(beep.drive_mode(self.root.box, None), ("high", None))
+        box = dict(self.root.box, buzzer={"gpio": 19})
+        self.assertEqual(beep.drive_mode(box, None), ("high", None))
 
     def test_no_library_never_fails_the_boot_hard(self):
         def boom(gpio):

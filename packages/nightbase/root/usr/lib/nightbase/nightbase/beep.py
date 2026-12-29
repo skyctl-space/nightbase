@@ -19,14 +19,19 @@ HARD SAFETY RULES (see docs/buzzer.md):
 Drive modes:
   high  (default) the line is held high for the length of a beep: an ACTIVE buzzer
   tone  the line is toggled at HZ (100 to 20000) for the length of a beep: a PASSIVE
-        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=2700` in /etc/nightbase/buzzer.conf,
-        or `buzzer.kind: "passive"` and `buzzer.tone_hz` in box.json.
+        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=1900` in /etc/nightbase/buzzer.conf,
+        or `buzzer.kind: "passive"` and `buzzer.tone_hz` in box.json (the default when
+        box.json says passive). The half-periods are timed by a busy-wait on
+        time.perf_counter() against accumulated deadlines (time.sleep() jitter of about
+        100 us sounds like noise); it costs one core for the length of the beep (well
+        under a second) and needs no realtime scheduling.
 
 Switch it off: `echo false | sudo tee /etc/nightbase/buzzer.enabled` (a missing file
 means on).
 
 Usage:
   nightbase-beep [ready|error|test] [--pattern ON,OFF,ON,...] [--tone HZ]
+  (in a pattern a beep may be HZ:MS, e.g. 1900:50,120,1200:150, its own tone)
 """
 
 import argparse
@@ -43,15 +48,20 @@ CONF_FILE = ETC_DIR + "/buzzer.conf"
 MAX_HIGH_S = 1.0  # the line is never high longer than this in total
 MAX_ELEMENT_S = 0.5  # one beep, or one gap
 MIN_TONE_HZ, MAX_TONE_HZ = 100, 20000
-DEFAULT_TONE_HZ = 2700
+DEFAULT_TONE_HZ = 1900
 CONSUMER = "nightbase-beep"
 
 # milliseconds, alternating on, off, on, ...
+# A beep is a number of ms, or (hz, ms) for its own tone; a gap is ms.
 PATTERNS = {
-    "ready": [120, 120, 120],
-    "error": [200, 150, 200, 150, 200],
+    "ready": [(1900, 50), 120, (1900, 50)],
+    "error": [(1200, 300), 150, (1200, 300)],
     "test": [150],
 }
+# the share of each tone period the line is high (0.05 to 0.5); less is softer. Chosen by ear.
+DUTY = {"ready": 0.25, "error": 0.2}
+DEFAULT_DUTY = 0.5
+MIN_DUTY, MAX_DUTY = 0.05, 0.5
 OFF_WORDS = {"false", "0", "off", "no", "disabled"}
 
 
@@ -139,12 +149,19 @@ def real_sleep(seconds):
         time.sleep(seconds)
 
 
+def spin_until(deadline, clock=time.perf_counter):
+    """Busy-wait until `clock()` reaches `deadline` (a tone's half-periods need exact edges)."""
+    while clock() < deadline:
+        pass
+
+
 class Guard:
     """Wraps a line: counts the time it was high and refuses more than MAX_HIGH_S in total."""
 
-    def __init__(self, line, clock=time.perf_counter, sleep=real_sleep):
-        self.line, self.clock, self.sleep = line, clock, sleep
+    def __init__(self, line, clock=time.perf_counter, sleep=real_sleep, spin=spin_until):
+        self.line, self.clock, self.sleep, self.spin = line, clock, sleep, spin
         self.spent = 0.0
+        self.sound = 0.0  # the time a tone has played, whatever its duty
         self._since = None
 
     def remaining(self):
@@ -170,14 +187,28 @@ class Guard:
             self.low()
         return True
 
-    def tone_for(self, seconds, hz):
-        """A square wave at `hz` for `seconds` (the line is high half of the time)."""
-        half = 1.0 / (2 * hz)
-        end = self.clock() + min(seconds, MAX_ELEMENT_S)
-        while self.clock() < end:
-            if not self.high_for(half):
-                break
-            self.sleep(half)
+    def tone_for(self, seconds, hz, duty=DEFAULT_DUTY):
+        """A square wave at `hz` for `seconds`, high for `duty` of each period.
+
+        Every edge is a deadline accumulated from the start (t += period), so the
+        frequency does not drift, and the wait for it is a busy-wait. The tones of
+        one run total at most MAX_HIGH_S of sound, whatever the duty."""
+        duty = min(max(duty, MIN_DUTY), MAX_DUTY)
+        period = 1.0 / hz
+        on = period * duty
+        t = start = self.clock()
+        end = t + max(0.0, min(seconds, MAX_ELEMENT_S, MAX_HIGH_S - self.sound))
+        try:
+            while t + period <= end and self.remaining() >= on:
+                self._since = self.clock()
+                self.line.set(True)
+                self.spin(t + on)
+                self.low()
+                t += period
+                self.spin(t)
+        finally:
+            self.low()
+            self.sound += max(0.0, self.clock() - start)
 
 
 # -- configuration ----------------------------------------------------------------
@@ -253,11 +284,20 @@ def drive_mode(box, tone_arg):
 
 
 def parse_pattern(text):
+    """`ON,OFF,ON,...` in ms; a beep (an even place) may be `HZ:MS` for its own tone."""
+    parts = []
     try:
-        parts = [int(x) for x in text.split(",") if x.strip() != ""]
+        for n, x in enumerate(x.strip() for x in text.split(",")):
+            if x == "":
+                continue
+            if ":" in x and len(parts) % 2 == 0:
+                hz, ms = x.split(":", 1)
+                parts.append((valid_hz(hz), int(ms)))
+            else:
+                parts.append(int(x))
     except ValueError:
-        raise BeepError("pattern is milliseconds separated by commas, like 120,120,120")
-    if not parts or len(parts) > 15 or any(p < 0 for p in parts):
+        raise BeepError("pattern is milliseconds separated by commas, like 120,120,120 (a beep may be HZ:MS)")
+    if not parts or len(parts) > 15 or any((p[1] if isinstance(p, tuple) else p) < 0 for p in parts):
         raise BeepError("pattern needs 1 to 15 times, none negative")
     return parts
 
@@ -265,12 +305,13 @@ def parse_pattern(text):
 # -- playing ------------------------------------------------------------------------
 
 
-def play(guard, pattern_ms, mode, hz):
-    for i, ms in enumerate(pattern_ms):
+def play(guard, pattern_ms, mode, hz, duty=DEFAULT_DUTY):
+    for i, item in enumerate(pattern_ms):
+        item_hz, ms = item if isinstance(item, tuple) else (None, item)
         seconds = min(ms / 1000.0, MAX_ELEMENT_S)
         if i % 2 == 0:
             if mode == "tone":
-                guard.tone_for(seconds, hz)
+                guard.tone_for(seconds, item_hz or hz, duty)
             else:
                 guard.high_for(seconds)
         else:
@@ -285,7 +326,7 @@ def _on_signal(signum, frame):
     raise _Stop()
 
 
-def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.perf_counter, sleep=real_sleep):
+def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.perf_counter, sleep=real_sleep, spin=None):
     """Returns the exit code. Never raises; never leaves the line high."""
     try:
         box = load_box(required=False)
@@ -301,6 +342,8 @@ def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.per
             return 0
         mode, hz = drive_mode(box, tone)
         pat = parse_pattern(pattern) if pattern else PATTERNS[kind]
+        if tone is not None:  # `--tone` is one tone for everything
+            pat = [p[1] if isinstance(p, tuple) else p for p in pat]
     except BeepError as e:
         log("beep: %s" % e)
         return 2
@@ -315,8 +358,8 @@ def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.per
     code = 0
     try:
         line = opener(gpio)
-        guard = Guard(line, clock, sleep)
-        play(guard, pat, mode, hz)
+        guard = Guard(line, clock, sleep, spin or (lambda d: spin_until(d, clock)))
+        play(guard, pat, mode, hz, DUTY.get(kind, DEFAULT_DUTY) if not pattern else DEFAULT_DUTY)
     except _Stop:
         log("beep: interrupted")
         code = 143
@@ -345,6 +388,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="nightbase-beep", description="Beep the box's buzzer (plain GPIO output, never PWM).")
     ap.add_argument("kind", nargs="?", default="ready", choices=sorted(PATTERNS))
     ap.add_argument("--pattern", metavar="ON,OFF,ON,...", help="milliseconds, alternating beep and silence")
-    ap.add_argument("--tone", type=int, metavar="HZ", help="toggle the line at HZ (a passive buzzer); default is held high (an active buzzer)")
+    ap.add_argument("--tone", type=int, metavar="HZ", help="toggle the line at HZ (a passive buzzer); default follows box.json (a passive buzzer: tone; else held high, an active buzzer)")
     a = ap.parse_args(argv)
     return beep(a.kind, a.pattern, a.tone)

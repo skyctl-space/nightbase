@@ -1,7 +1,9 @@
 # The buzzer and the ready beep
 
-Status: **not run on hardware. The buzzer pin (GPIO 19 on the ASIAIR Plus CM4,
-from OpenAstro's notes) and the buzzer type (active or passive) are unverified.**
+Status: **the pin (GPIO 19 on the ASIAIR Plus CM4) and the type (passive) were
+verified on a live unit by the owner on 2026-12-29, with a test script driving the
+line as a plain output through python gpiod. The `nightbase-beep` code itself has not
+been run on hardware.**
 
 ## What it does
 
@@ -9,11 +11,11 @@ from OpenAstro's notes) and the buzzer type (active or passive) are unverified.*
 
 | Name | Sound |
 |---|---|
-| `ready` | two short beeps (120 ms each) |
-| `error` | three beeps (200 ms each) |
+| `ready` | two beeps of 50 ms at 1900 Hz with a 120 ms gap |
+| `error` | two long low beeps (1200 Hz, 300 ms each, 150 ms gap, on a passive buzzer) |
 | `test` | one beep (150 ms) |
 
-`--pattern` is milliseconds, alternating beep and silence (`120,120,120` is the
+`--pattern` is milliseconds, alternating beep and silence (`50,120,50` is the
 `ready` pattern). `nightbase-beep-ready.service` plays `ready` once per boot, after
 `multi-user.target`; its `ExecStart` has a `-` so a missing buzzer, a busy line or
 a missing library never fails the boot.
@@ -50,23 +52,37 @@ the 12 V output `dc2` (GPIO 12 and 18 share the other channel). So:
 - The line is **never high for more than 1 s in total**, and one beep or gap is
   at most 500 ms, whatever the pattern or the configuration say.
 
-## Active or passive: not known yet
+## Active or passive
 
-- **Active** buzzer (default): the line is held high for the length of a beep.
+- **Active** buzzer (the default when box.json does not say passive): the line is
+  held high for the length of a beep.
 - **Passive** buzzer (needs a tone): the line is toggled by software at a given
-  frequency (100 to 20000 Hz). Choose it with `--tone 2700`, or in
+  frequency (100 to 20000 Hz). Choose it with `--tone 1900`, or in
   `/etc/nightbase/buzzer.conf`:
 
   ```
   mode=tone
-  tone_hz=2700
+  tone_hz=1900
   ```
 
-  or in `box.json` as `"buzzer": {"gpio": 19, "kind": "passive", "tone_hz": 2700}`.
-  The order is: command line, `buzzer.conf`, `box.json`, default (high).
+  or in `box.json` as `"buzzer": {"gpio": 19, "kind": "passive", "tone_hz": 1900}`,
+  which makes the tone the default. The order is: command line, `buzzer.conf`,
+  `box.json`, default (high).
 
-Software toggling from Python is good for a few kHz; the pitch is not exact and
-does not need to be.
+The ASIAIR Plus CM4's buzzer is passive (verified 2026-12-29 by the owner): holding
+the line high gives only a click. A tone made with `time.sleep()` half-periods sounded
+like noise (sleep jitter of about 100 us); a tone timed by a busy-wait on
+`time.perf_counter()` sounded clean. 1500 Hz sounded best at first, 2000 and 2700 are fine, 4000 is too piercing; the owner
+then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 50 ms at 1900 Hz with a
+120 ms gap, high for only 25% of each period (softer, less metallic than 50%); the error beep
+is two long low beeps, 1200 Hz, 300 ms each with a 150 ms gap, duty 20%. All chosen by ear on a live
+unit, 2026-12-29. The duty is per pattern (0.05 to 0.5, default 0.5); total sound is capped at 1 s.
+A pattern may give a beep its own tone (`--pattern 1900:50,120,1200:150`); `--tone` overrides every tone.
+The tone loop sets the line high, spins until the on-time ends, sets it low, and spins until the next
+period deadline, with the deadline accumulated (`t += period`) so it never drifts.
+It runs at normal priority, needs no realtime scheduling, and costs one core for the
+length of the beep (well under a second). The safety rules are unchanged: a plain
+gpiod output only, the line ends low and released, 1 s in total, 500 ms per beep.
 
 ## Checking it once on a unit, as root
 
