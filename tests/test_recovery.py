@@ -135,6 +135,81 @@ class RadioTests(unittest.TestCase):
         finally:
             root.close()
 
+    STATE = "/var/lib/NetworkManager/NetworkManager.state"
+
+    def test_a_country_sets_networkmanagers_wifi_switch_on_before_it_starts(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "US\n")
+            root.write(self.STATE, "[main]\nNetworkingEnabled=true\nWirelessEnabled=false\nWWANEnabled=true\n")
+            radio.run(Recorder(), {"radio": {"wifi_interface": "wlan0"}})
+            self.assertEqual(root.read(self.STATE), "[main]\nNetworkingEnabled=true\nWirelessEnabled=true\nWWANEnabled=true\n")
+        finally:
+            root.close()
+
+    def test_the_state_file_is_created_or_completed(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "US\n")
+            radio.run(Recorder(), {"radio": {"wifi_interface": "wlan0"}})
+            self.assertEqual(root.read(self.STATE), "[main]\nWirelessEnabled=true\n")
+            root.write(self.STATE, "[main]\nNetworkingEnabled=true\n[device]\nx=1\n")
+            radio.run(Recorder(), {"radio": {"wifi_interface": "wlan0"}})
+            self.assertEqual(root.read(self.STATE), "[main]\nNetworkingEnabled=true\nWirelessEnabled=true\n[device]\nx=1\n")
+        finally:
+            root.close()
+
+    def test_without_a_country_the_state_file_is_not_touched(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write(self.STATE, "[main]\nWirelessEnabled=false\n")
+            radio.run(Recorder(), {"radio": {"wifi_interface": "wlan0"}})
+            self.assertEqual(root.read(self.STATE), "[main]\nWirelessEnabled=false\n")
+            self.assertEqual(radio.late(Recorder()), 0)
+        finally:
+            root.close()
+
+    def test_late_switches_the_radio_on_with_a_country(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "US\n")
+            rec = Recorder()
+            self.assertEqual(radio.late(rec), 0)
+            self.assertEqual(rec.calls[-1], ["nmcli", "radio", "wifi", "on"])
+            self.assertIn(["rfkill", "unblock", "wifi"], rec.calls)
+        finally:
+            root.close()
+
+    def test_late_does_nothing_without_a_country_and_fails_soft(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            rec = Recorder()
+            self.assertEqual(radio.late(rec), 0)
+            self.assertEqual(rec.calls, [])
+            root.write("/etc/nightbase/network.d/country", "US\n")
+
+            class Boom(Recorder):
+                def run(self, argv, input=None, check=True):
+                    raise OSError("nmcli: not found")
+
+            self.assertEqual(radio.late(Boom()), 0)
+        finally:
+            root.close()
+
+    def test_the_services_are_ordered_around_networkmanager(self):
+        units = os.path.join(helpers.REPO, "packages", "nightbase", "root", "usr", "lib", "systemd", "system")
+        early = open(os.path.join(units, "nightbase-radio.service")).read()
+        late = open(os.path.join(units, "nightbase-radio-late.service")).read()
+        self.assertRegex(early, r"(?m)^Before=.*NetworkManager\.service")
+        self.assertRegex(late, r"(?m)^After=.*NetworkManager\.service")
+        self.assertIn("nightbase-radio-late.service", open(os.path.join(helpers.REPO, "packages", "nightbase", "postinst")).read())
+
+    def test_the_image_bakes_no_wifi_off_state(self):
+        script = open(os.path.join(helpers.REPO, "flavours", "rpi", "build", "in-container.sh")).read()
+        self.assertIn('rm -f "$R"/var/lib/NetworkManager/NetworkManager.state', script)
+        self.assertIn("WirelessEnabled", script)
+        self.assertNotIn("radio wifi off", script)
+
     def test_a_malformed_country_is_not_used(self):
         root = FakeRoot("asiair-plus-cm4")
         try:

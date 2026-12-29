@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: switch NetworkManager's Wi-Fi radio on when a country is set
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/network.md
+After=NetworkManager.service nightbase-radio.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=60
+ExecStart=/usr/sbin/nightbase-radio late
+
+[Install]
+WantedBy=multi-user.target
