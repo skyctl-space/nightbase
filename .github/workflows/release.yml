@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: MIT
+name: Release
+
+# A pushed tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, a pre-release) builds the image bundles for SkyCtl Imager
+# and creates the GitHub release. The tag must match VERSION. A manual run (workflow_dispatch) is a
+# DRY RUN: the same build and the same assets, kept only as workflow artifacts, and no release, no
+# tag, no draft. Tags are pushed only on the owner's word (docs/releasing.md).
+#
+# Built: the rpi flavour (asiair-plus-cm4, raspberry-pi), natively on arm64.
+# Not built: rockchip (asiair-plus-rk3568). It has no boot image and no bundle manifest yet
+# (docs/roadmap.md), so there is nothing SkyCtl Imager could write; CI builds its root file system
+# only. It joins the matrix when it has a bundle.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Pretend tag for the dry run (default: v<VERSION>-dryrun)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version and tag
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          version=$(cat VERSION)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=${INPUT_TAG:-v$version-dryrun}; fi
+          kind=$(python3 build/release.py check-tag "$tag" "$version")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$kind" = prerelease ]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          echo "tag $tag ($kind)"
+
+  build:
+    name: Bundle (rpi / ${{ matrix.box }})
+    needs: version
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        box: [asiair-plus-cm4, raspberry-pi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download cache (the base image)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nightbase
+          key: nightbase-dl-rpi-${{ matrix.box }}-${{ hashFiles('flavours/rpi/pins.env', format('flavours/rpi/boxes/{0}/pins.env', matrix.box), format('flavours/rpi/boxes/{0}/packages.txt', matrix.box), 'flavours/rpi/build/packages-base.txt') }}
+      - name: Disk space before
+        run: df -h /
+      - name: Build the image
+        run: |
+          mkdir -p ~/.cache/nightbase
+          NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase NIGHTBASE_COMMIT=$GITHUB_SHA \
+            flavours/rpi/build/build-image.sh "${{ matrix.box }}" out
+      - name: Make the release bundle (a .tar with manifest.json and the image) and read it back
+        run: |
+          python3 build/release.py bundle out bundle
+          python3 build/release.py verify bundle
+          ls -l bundle
+          df -h /
+      - name: Keep the bundle for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.box }}
+          path: bundle/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  assemble:
+    name: Assets, SHA256SUMS and notes
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: assets
+          merge-multiple: true
+      - name: SHA256SUMS and release notes
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          python3 build/release.py verify assets
+          python3 build/release.py assemble assets --tag "$TAG" --commit "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --notes-extra "docs/release-notes/$TAG.md"
+          (cd assets && sha256sum -c SHA256SUMS)
+          ls -l assets
+          { echo "### Assets for $TAG"; echo '```'; cat assets/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The assets, as they would be released (a dry run ends here)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: assets/
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 7 || 1 }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, assemble]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --title "$TAG" --notes-file assets/RELEASE_NOTES.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease --latest=false); fi
+          files=()
+          for f in assets/*; do [ "$(basename "$f")" = RELEASE_NOTES.md ] || files+=("$f"); done
+          gh release create "$TAG" "${flags[@]}" "${files[@]}"
