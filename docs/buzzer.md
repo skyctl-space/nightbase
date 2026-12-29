@@ -11,11 +11,11 @@ been run on hardware.**
 
 | Name | Sound |
 |---|---|
-| `ready` | two short beeps (120 ms each) |
+| `ready` | two short beeps (80 ms each, an 80 ms gap) |
 | `error` | three beeps (200 ms each) |
 | `test` | one beep (150 ms) |
 
-`--pattern` is milliseconds, alternating beep and silence (`120,120,120` is the
+`--pattern` is milliseconds, alternating beep and silence (`80,80,80` is the
 `ready` pattern). `nightbase-beep-ready.service` plays `ready` once per boot, after
 `multi-user.target`; its `ExecStart` has a `-` so a missing buzzer, a busy line or
 a missing library never fails the boot.
@@ -57,23 +57,24 @@ the 12 V output `dc2` (GPIO 12 and 18 share the other channel). So:
 - **Active** buzzer (the default when box.json does not say passive): the line is
   held high for the length of a beep.
 - **Passive** buzzer (needs a tone): the line is toggled by software at a given
-  frequency (100 to 20000 Hz). Choose it with `--tone 1500`, or in
+  frequency (100 to 20000 Hz). Choose it with `--tone 1900`, or in
   `/etc/nightbase/buzzer.conf`:
 
   ```
   mode=tone
-  tone_hz=1500
+  tone_hz=1900
   ```
 
-  or in `box.json` as `"buzzer": {"gpio": 19, "kind": "passive", "tone_hz": 1500}`,
+  or in `box.json` as `"buzzer": {"gpio": 19, "kind": "passive", "tone_hz": 1900}`,
   which makes the tone the default. The order is: command line, `buzzer.conf`,
   `box.json`, default (high).
 
 The ASIAIR Plus CM4's buzzer is passive (verified 2026-12-29 by the owner): holding
 the line high gives only a click. A tone made with `time.sleep()` half-periods sounded
 like noise (sleep jitter of about 100 us); a tone timed by a busy-wait on
-`time.perf_counter()` sounded clean. 1500 Hz sounded best (2000 and 2700 are fine,
-4000 is too piercing). So the tone loop toggles, then spins until the next
+`time.perf_counter()` sounded clean. 1500 Hz sounded best at first, 2000 and 2700 are fine, 4000 is too piercing; the owner
+then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 80 ms with an
+80 ms gap. So the tone loop toggles, then spins until the next
 half-period deadline, with the deadline accumulated (`t += half`) so it never drifts.
 It runs at normal priority, needs no realtime scheduling, and costs one core for the
 length of the beep (well under a second). The safety rules are unchanged: a plain

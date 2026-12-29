@@ -68,5 +68,5 @@
     {"id": "dc4", "name": "DC 4", "kind": "pwm", "of_node": "/pwm-dc4", "channel": 0, "can_dim": true, "period_ns": 10000000, "volts": 12, "pin": "GPIO18", "notes": "GPIO 18 is a hardware-PWM pin (inference, unverified); it shares PWM0 channel 0 with GPIO 12 in hardware, which is why the base uses software PWM"}
   ],
   "leds": [],
-  "buzzer": {"gpio": 19, "pin": "GPIO19", "kind": "passive", "tone_hz": 1500, "notes": "piezo on GPIO 19, verified on a live unit 2026-12-29 (owner): passive, a held level only clicks, a busy-wait tone sounds clean, 1500 Hz best; plain GPIO, not claimed by any driver"}
+  "buzzer": {"gpio": 19, "pin": "GPIO19", "kind": "passive", "tone_hz": 1900, "notes": "piezo on GPIO 19, verified on a live unit 2026-12-29 (owner): passive, a held level only clicks, a busy-wait tone sounds clean, 1900 Hz chosen by ear; plain GPIO, not claimed by any driver"}
 }

@@ -101,7 +101,7 @@ class BeepTests(unittest.TestCase):
         self.assertEqual(self.run_beep("ready"), 0)
         line = self.lines[0]
         self.assertEqual(len(line.pulses()), 2)
-        self.assertEqual([d for _, d in line.pulses()], [0.12, 0.12])
+        self.assertEqual([d for _, d in line.pulses()], [0.08, 0.08])
         self.assertTrue(line.ends_low() and line.released)
 
     def test_error_is_three_and_test_is_one(self):
@@ -263,13 +263,13 @@ class BeepTests(unittest.TestCase):
         self.assertEqual(beep.drive_mode(box, None), ("tone", 3000))
 
     def test_a_passive_box_plays_a_tone_at_its_tone_hz_by_default(self):
-        box = dict(self.root.box, buzzer={"gpio": 19, "kind": "passive", "tone_hz": 1500})
+        box = dict(self.root.box, buzzer={"gpio": 19, "kind": "passive", "tone_hz": 1900})
         self.root.write("/usr/share/nightbase/box.json", json.dumps(box))
         self.run_beep("test")
-        self.assertAlmostEqual(self.lines[0].pulses()[0][1], 1 / 3000, places=6)
+        self.assertAlmostEqual(self.lines[0].pulses()[0][1], 1 / 3800, places=6)
 
-    def test_the_cm4_box_is_passive_at_1500_hz(self):
-        self.assertEqual(beep.drive_mode(self.root.box, None), ("tone", 1500))
+    def test_the_cm4_box_is_passive_at_1900_hz(self):
+        self.assertEqual(beep.drive_mode(self.root.box, None), ("tone", 1900))
         self.assertEqual(beep.drive_mode(self.root.box, 2000), ("tone", 2000))
 
     def test_the_default_is_held_high(self):

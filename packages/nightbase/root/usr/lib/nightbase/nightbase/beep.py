@@ -19,7 +19,7 @@ HARD SAFETY RULES (see docs/buzzer.md):
 Drive modes:
   high  (default) the line is held high for the length of a beep: an ACTIVE buzzer
   tone  the line is toggled at HZ (100 to 20000) for the length of a beep: a PASSIVE
-        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=1500` in /etc/nightbase/buzzer.conf,
+        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=1900` in /etc/nightbase/buzzer.conf,
         or `buzzer.kind: "passive"` and `buzzer.tone_hz` in box.json (the default when
         box.json says passive). The half-periods are timed by a busy-wait on
         time.perf_counter() against accumulated deadlines (time.sleep() jitter of about
@@ -47,12 +47,12 @@ CONF_FILE = ETC_DIR + "/buzzer.conf"
 MAX_HIGH_S = 1.0  # the line is never high longer than this in total
 MAX_ELEMENT_S = 0.5  # one beep, or one gap
 MIN_TONE_HZ, MAX_TONE_HZ = 100, 20000
-DEFAULT_TONE_HZ = 1500
+DEFAULT_TONE_HZ = 1900
 CONSUMER = "nightbase-beep"
 
 # milliseconds, alternating on, off, on, ...
 PATTERNS = {
-    "ready": [120, 120, 120],
+    "ready": [80, 80, 80],
     "error": [200, 150, 200, 150, 200],
     "test": [150],
 }
