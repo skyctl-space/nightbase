@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase first boot: firmware from the seed, before udev finds the devices
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/seed-format.md
+DefaultDependencies=no
+# A driver that asks for its firmware file at the first probe (the Renesas USB 3 controller)
+# must find it: so the files are installed before udev's coldplug. The seed partition is
+# found through the kernel's device nodes (blkid), not through udev's links. Not After
+# local-fs.target: udev-trigger comes before local-fs-pre.target, that would be a cycle.
+After=systemd-remount-fs.service
+Before=systemd-udev-trigger.service sysinit.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30
+ExecStart=/usr/sbin/nightbase-seed firmware
+
+[Install]
+WantedBy=sysinit.target

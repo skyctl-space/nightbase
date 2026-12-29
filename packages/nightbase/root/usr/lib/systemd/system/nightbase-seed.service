@@ -15,6 +15,8 @@ RemainAfterExit=yes
 # Runs before NetworkManager and ssh: it must never be able to hold them up.
 TimeoutStartSec=60
 ExecStart=/usr/sbin/nightbase-seed apply
+# After the seed: a warning in the log if a firmware file the box wants is still missing.
+ExecStartPost=-/usr/sbin/nightbase-seed check
 
 [Install]
 WantedBy=sysinit.target

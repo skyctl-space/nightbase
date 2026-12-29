@@ -35,8 +35,15 @@ required, and without it the USB 3 ports stay dead (`docs/box-asiair-plus-cm4.md
 On the stock system it is a regular file, `/lib/firmware/renesas_usb_fw.mem`
 (13,012 bytes), on the root partition (ext4, label `ROOTFS`, partition 2) of
 the person's backup: the installer reads it there.
-When it is in the seed it is installed at `/usr/lib/firmware/` and `xhci_pci` is
-reloaded.
+When it is in the seed it is installed at `/usr/lib/firmware/` by
+`nightbase-seed-firmware.service`, which runs **before udev's coldplug**
+(`Before=systemd-udev-trigger.service`; it finds the seed partition through
+`blkid`, not udev's links), so the driver's first probe already finds the file.
+If a device listed in the file's `probe` entry in `box.json` still has no driver
+when `nightbase-seed.service` has applied the seed, only that device is probed
+again (`drivers_probe`); other firmware kinds reload their module. After the
+seed, `nightbase-seed check` logs a warning for any firmware file `box.json`
+lists that is still missing.
 
 ## Layout
 

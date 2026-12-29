@@ -68,6 +68,7 @@ mkdir -p "$R/var/log/journal"
 
 echo "== checks inside the root"
 in_root systemd-analyze verify --man=no \
+    /usr/lib/systemd/system/nightbase-seed-firmware.service \
     /usr/lib/systemd/system/nightbase-seed.service \
     /usr/lib/systemd/system/nightbase-power.service \
     /usr/lib/systemd/system/nightbase-data.service \
