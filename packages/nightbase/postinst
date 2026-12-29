@@ -14,6 +14,7 @@ if [ "$1" = configure ]; then
         # No password: the seed gives one (or an SSH key). Never a default.
         passwd --lock astro >/dev/null
     fi
+    udevadm control --reload >/dev/null 2>&1 || true
     passwd --lock root >/dev/null 2>&1 || true
     systemctl enable nightbase-seed-firmware.service nightbase-usb-reprobe.service nightbase-initramfs-firmware.service nightbase-seed.service nightbase-power.service nightbase-data.service \
         nightbase-hotspot.service nightbase-ssh-hostkeys.service nightbase-ssh-recovery.service nightbase-radio.service nightbase-radio-late.service nightbase-beep-ready.service >/dev/null 2>&1 || true

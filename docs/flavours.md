@@ -27,7 +27,7 @@ the same inputs):
 
 | Package | Holds |
 |---|---|
-| `nightbase` | the 12 V power layer (`nightbase-power`, its service, the group `power`, the links), the first-boot seed, the hotspot, the data-partition rules, SSH host keys at first boot, the box schema; its `postinst` makes the locked user `astro` and enables these services |
+| `nightbase` | the 12 V power layer (`nightbase-power`, its service, the group `power`, the links), the first-boot seed, the hotspot, the data-partition rules, the automount of removable drives, SSH host keys at first boot, the box schema; its `postinst` makes the locked user `astro` and enables these services |
 | `nightbase-box-<box>` | `/usr/share/nightbase/box.json` and the box's own files, notably the boot states `/etc/nightbase/power/power.toml` (a conffile: your edits survive an upgrade) |
 
 The layer therefore sees identical paths, commands and files whatever the

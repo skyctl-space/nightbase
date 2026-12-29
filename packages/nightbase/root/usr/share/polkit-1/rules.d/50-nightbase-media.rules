@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+// Nightbase: members of plugdev (the login user, a service such as SkyCtl) may unmount the
+// removable drives under /media/astro (systemd-umount), and nothing else.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("verb") == "stop" &&
+        /^media-astro-.+\.mount$/.test(action.lookup("unit") || "") &&
+        subject.isInGroup("plugdev")) {
+        return polkit.Result.YES;
+    }
+});

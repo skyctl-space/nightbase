@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Nightbase: a card or a stick that is plugged in is mounted under /media/astro/<label>
+# (nightbase-media; docs/removable-drives.md). Only the "add" event: a drive that was
+# ejected is not mounted again by the "change" event its own unmount causes.
+# Not verified on hardware.
+SUBSYSTEM!="block", GOTO="nightbase_media_end"
+ENV{DEVTYPE}!="disk|partition", GOTO="nightbase_media_end"
+# never these: loop, RAM, zram, device mapper, RAID, network block, optical, raw flash, eMMC boot areas
+KERNEL=="loop*|ram*|zram*|dm-*|md*|nbd*|sr*|mtdblock*|mmcblk*boot*|mmcblk*rpmb", GOTO="nightbase_media_end"
+ENV{NIGHTBASE_MEDIA_IGNORE}=="1", GOTO="nightbase_media_end"
+ENV{UDISKS_IGNORE}=="1", GOTO="nightbase_media_end"
+
+ACTION=="add", ENV{ID_FS_USAGE}=="filesystem", ENV{SYSTEMD_WANTS}+="nightbase-media@%k.service"
+ACTION=="remove", ENV{ID_FS_USAGE}=="filesystem", RUN+="/usr/bin/systemctl --no-block start nightbase-media-remove@%k.service"
+
+LABEL="nightbase_media_end"

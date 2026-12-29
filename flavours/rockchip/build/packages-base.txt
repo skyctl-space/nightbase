@@ -11,6 +11,7 @@ dbus
 kmod
 initramfs-tools
 sudo
+polkitd
 tzdata
 ca-certificates
 procps

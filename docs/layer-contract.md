@@ -11,6 +11,7 @@ release.
 | Which build this is | `/etc/nightbase/release` | box, commit, Debian snapshot, kernel |
 | 12 V ports | `/run/nightbase/power/<id>`, group `power`, `nightbase-power`, `/etc/nightbase/power/power.toml` (root:power, 0664) | `docs/power.md` |
 | Data partition | `/srv/data` (from `box.json`, `data.mountpoint`), ext4, label `data` | `docs/data-partition.md`; keep your files in your own folder there |
+| Removable drives | mounted at `/media/astro/<label>` (owner `astro`, group `plugdev`, group-writable on FAT/exFAT/NTFS); members of `plugdev` may unmount them with `systemd-umount` | `docs/removable-drives.md` |
 | Hotspot switch | `/etc/nightbase/network.d/hotspot.enabled` (`false` turns the base hotspot off), or mask `nightbase-hotspot.service` | `docs/network.md` |
 | Hotspot settings from the installer | `/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection` (root only), `/etc/nightbase/network.d/country` | `docs/network.md` |
 | Login | user `astro`; SSH on | `docs/network.md` |
