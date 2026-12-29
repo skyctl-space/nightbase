@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: probe again a device whose firmware was not there at the first probe (USB 3)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/seed-format.md
+DefaultDependencies=no
+# After udev's coldplug and the root partition's /lib/firmware, before the services that
+# use the bus. Does nothing on a box without such a device or when a driver is bound.
+After=systemd-udev-trigger.service local-fs.target nightbase-seed-firmware.service nightbase-seed.service
+Before=sysinit.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30
+ExecStart=-/usr/sbin/nightbase-seed reprobe
+
+[Install]
+WantedBy=sysinit.target

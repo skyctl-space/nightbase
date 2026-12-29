@@ -230,6 +230,8 @@ find "$R/usr/lib/nightbase" -name '__pycache__' -prune -exec rm -rf {} +
 echo "== checks inside the root"
 in_root systemd-analyze verify --man=no \
     /usr/lib/systemd/system/nightbase-seed-firmware.service \
+    /usr/lib/systemd/system/nightbase-usb-reprobe.service \
+    /usr/lib/systemd/system/nightbase-initramfs-firmware.service \
     /usr/lib/systemd/system/nightbase-seed.service \
     /usr/lib/systemd/system/nightbase-power.service \
     /usr/lib/systemd/system/nightbase-data.service \
@@ -250,6 +252,11 @@ for u in ssh NetworkManager avahi-daemon; do
 done
 in_root systemctl is-enabled bluetooth.service >/dev/null || { echo "bluetooth.service is not enabled" >&2; exit 1; }
 in_root systemctl is-enabled nightbase-seed-firmware.service >/dev/null || { echo "nightbase-seed-firmware.service is not enabled" >&2; exit 1; }
+for u in nightbase-usb-reprobe nightbase-initramfs-firmware; do
+    in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
+done
+# The USB 3 driver probes from the initramfs: the hook that carries the firmware into it must be installed.
+test -x "$R/usr/share/initramfs-tools/hooks/nightbase-firmware" || { echo "the initramfs firmware hook is missing" >&2; exit 1; }
 ! grep -Eq '^[[:space:]]*(dtoverlay=(pi3-)?disable-bt|dtoverlay=pi3-disable-bt)' "$R/boot/firmware/config.txt" || { echo "config.txt disables Bluetooth" >&2; exit 1; }
 test ! -e "$R/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection" || { echo "a hotspot profile is in the image" >&2; exit 1; }
 test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }

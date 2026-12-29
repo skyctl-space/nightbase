@@ -45,6 +45,19 @@ again (`drivers_probe`); other firmware kinds reload their module. After the
 seed, `nightbase-seed check` logs a warning for any firmware file `box.json`
 lists that is still missing.
 
+**Every later boot.** The Renesas driver probes from the initramfs, before the root
+partition's `/lib/firmware` is visible, so on a boot after the first it can fail with
+`-2` even though the file is there. Two things fix it: `nightbase-usb-reprobe.service`
+(after udev's coldplug and `local-fs.target`, before `sysinit.target`) runs
+`nightbase-seed reprobe`, which probes again any `probe` device that has no driver while
+its firmware file is installed (the same `reprobe_devices` as `apply`; nothing on a
+bound device, a missing file or a box without the device); and
+`nightbase-initramfs-firmware.service` runs `nightbase-seed initramfs`, which runs
+`update-initramfs -u` once whenever the installed firmware changed, so the hook
+`/usr/share/initramfs-tools/hooks/nightbase-firmware` carries the file into the
+initramfs and the first probe succeeds. The chip may keep its firmware until power is
+removed; on a cold boot it always needs the upload.
+
 ## Layout
 
 All integers little-endian.

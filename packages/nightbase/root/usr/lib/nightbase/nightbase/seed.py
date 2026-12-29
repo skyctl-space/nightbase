@@ -4,6 +4,8 @@ partition by an installer, read once at first boot. Format: docs/seed-format.md.
 
 Usage:
   nightbase-seed apply                 first boot (root; nightbase-seed.service)
+  nightbase-seed reprobe               every boot: probe a device again whose firmware came late
+  nightbase-seed initramfs             copy installed firmware into the initramfs when it changed
   nightbase-seed make --box BOX.json --settings SETTINGS.json
                       [--firmware-dir DIR] -o SEED.bin
   nightbase-seed show SEED.bin         header and member names (never secrets)
@@ -359,6 +361,88 @@ def reprobe_devices(installed, runner=None):
     return asked
 
 
+def present_firmware(box):
+    """The firmware entries of box.json whose every file is installed now, in the shape
+    reprobe_devices takes (name, for, probe). Files installed at an earlier boot count."""
+    out = []
+    for f in box.get("firmware", []):
+        if not f.get("probe"):
+            continue
+        if all(os.path.exists(path_of("/usr/lib/firmware/" + t)) for t in f["install_as"]):
+            out.append({"name": f["seed_name"], "for": f["for"], "probe": f["probe"]})
+        else:
+            log("%s: firmware %s is not installed; its device cannot be probed again" % (f["for"], f["seed_name"]))
+    return out
+
+
+def reprobe_boot(runner=None, box=None):
+    """At every boot, after udev's coldplug: a device whose driver gave up because the
+    firmware file was not visible at the first probe (the Renesas USB 3 controller probes
+    from the initramfs, before the root partition's /lib/firmware) is probed again, now that
+    the file is there. Idempotent: a device with a driver, and a box without the device,
+    are left alone. Never fails the boot. Shares reprobe_devices with 'apply'."""
+    runner = runner or Runner()
+    try:
+        box = box or load_box()
+        entries = present_firmware(box)
+        asked = reprobe_devices(entries, runner)
+        for addr in asked:
+            if os.path.lexists(path_of("/sys/bus/pci/devices/%s/driver" % addr)):
+                log("%s: a driver is bound now" % addr)
+                continue
+            # The driver module may not be loaded at all: load it, and ask once more.
+            log("%s: still no driver after the second probe; loading xhci_pci and asking once more" % addr)
+            try:
+                runner.run(["modprobe", "xhci_pci"], check=False)
+                with open(path_of("/sys/bus/pci/drivers_probe"), "w") as fh:
+                    fh.write(addr)
+            except Exception as e:  # noqa: BLE001
+                log("%s: last probe failed: %s" % (addr, e))
+            else:
+                log("%s: %s" % (addr, "a driver is bound" if os.path.lexists(path_of("/sys/bus/pci/devices/%s/driver" % addr)) else "STILL no driver (the controller may need a power cycle)"))
+    except Exception as e:  # noqa: BLE001
+        log("USB re-probe skipped: %s" % e)
+    return 0
+
+
+INITRAMFS_MARKER = STATE_DIR + "/initramfs-firmware.json"
+
+
+def refresh_initramfs(runner=None, box=None):
+    """Put the installed firmware into the initramfs (the hook /usr/share/initramfs-tools/hooks/
+    nightbase-firmware copies it), so the driver's first probe, which runs from the initramfs,
+    finds it. Only when the files changed since the last refresh. Never fails the boot."""
+    runner = runner or Runner()
+    try:
+        box = box or load_box()
+        digests = {}
+        for f in box.get("firmware", []):
+            for t in f["install_as"]:
+                try:
+                    with open(path_of("/usr/lib/firmware/" + t), "rb") as fh:
+                        digests[t] = hashlib.sha256(fh.read()).hexdigest()
+                except OSError:
+                    pass
+        if not digests:
+            return 0
+        try:
+            with open(path_of(INITRAMFS_MARKER)) as fh:
+                if json.load(fh) == digests:
+                    return 0
+        except (OSError, ValueError):
+            pass
+        log("firmware %s is not in the initramfs yet; update-initramfs -u" % ", ".join(sorted(digests)))
+        rc, _ = runner.run(["update-initramfs", "-u"], check=False)
+        if rc != 0:
+            log("update-initramfs failed (%d); will try again at the next boot" % rc)
+            return 0
+        write_atomic(path_of(INITRAMFS_MARKER), json.dumps(digests, sort_keys=True) + "\n", 0o644)
+        log("initramfs refreshed with the firmware")
+    except Exception as e:  # noqa: BLE001
+        log("initramfs not refreshed: %s" % e)
+    return 0
+
+
 def check_firmware(box):
     """Warn, in the log, about a firmware file the box wants that is not installed."""
     missing = []
@@ -565,6 +649,8 @@ def main(argv=None):
     sub.add_parser("apply")
     sub.add_parser("firmware")
     sub.add_parser("check")
+    sub.add_parser("reprobe")
+    sub.add_parser("initramfs")
     mk = sub.add_parser("make")
     mk.add_argument("--box", required=True)
     mk.add_argument("--settings", required=True)
@@ -578,6 +664,10 @@ def main(argv=None):
             return apply()
         if args.cmd == "firmware":
             return early_firmware()
+        if args.cmd == "reprobe":
+            return reprobe_boot()
+        if args.cmd == "initramfs":
+            return refresh_initramfs()
         if args.cmd == "check":
             check_firmware(load_box())
             return 0

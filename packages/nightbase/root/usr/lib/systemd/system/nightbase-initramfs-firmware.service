@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: put the installed firmware into the initramfs (once, when it changed)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/seed-format.md
+After=local-fs.target nightbase-seed.service
+RequiresMountsFor=/boot/firmware
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+ExecStart=-/usr/sbin/nightbase-seed initramfs
+
+[Install]
+WantedBy=multi-user.target
