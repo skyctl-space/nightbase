@@ -114,10 +114,49 @@ class RadioTests(unittest.TestCase):
 
         self.assertEqual(radio.run(Fails(), {"radio": {"bluetooth_chip": "x"}}), 0)
 
-    def test_wifi_is_never_unblocked_here(self):
-        rec = Recorder()
-        radio.run(rec, {"radio": {"bluetooth_chip": "x", "wifi_interface": "wlan0"}})
-        self.assertNotIn(["rfkill", "unblock", "wifi"], rec.calls)
+    def test_wifi_stays_blocked_without_a_country(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            rec = Recorder()
+            radio.run(rec, {"radio": {"bluetooth_chip": "x", "wifi_interface": "wlan0"}})
+            self.assertNotIn(["rfkill", "unblock", "wifi"], rec.calls)
+            self.assertEqual(rec.calls, [["rfkill", "unblock", "bluetooth"]])
+        finally:
+            root.close()
+
+    def test_wifi_is_unblocked_with_a_country_even_when_the_hotspot_is_off(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "US\n")
+            root.write("/etc/nightbase/network.d/hotspot.enabled", "false\n")
+            rec = Recorder()
+            self.assertEqual(radio.run(rec, {"radio": {"wifi_interface": "wlan0"}}), 0)
+            self.assertEqual(rec.calls, [["iw", "reg", "set", "US"], ["rfkill", "unblock", "wifi"]])
+        finally:
+            root.close()
+
+    def test_a_malformed_country_is_not_used(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "usa; reboot\n")
+            rec = Recorder()
+            radio.run(rec, {"radio": {"wifi_interface": "wlan0"}})
+            self.assertEqual(rec.calls, [])
+        finally:
+            root.close()
+
+    def test_a_failing_wifi_unblock_is_soft(self):
+        root = FakeRoot("asiair-plus-cm4")
+        try:
+            root.write("/etc/nightbase/network.d/country", "ES\n")
+
+            class Boom(Recorder):
+                def run(self, argv, input=None, check=True):
+                    raise OSError("iw: not found")
+
+            self.assertEqual(radio.run(Boom(), {"radio": {"bluetooth_chip": "x"}}), 0)
+        finally:
+            root.close()
 
 
 if __name__ == "__main__":
