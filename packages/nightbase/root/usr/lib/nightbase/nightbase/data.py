@@ -12,6 +12,7 @@ Usage:
   nightbase-data status
 """
 
+import json
 import os
 import sys
 
@@ -41,10 +42,52 @@ def _mounted_sources():
         return set()
 
 
+def relocate_backup_gpt(runner):
+    """Put the backup GPT header at the last sector of the root disk, when it is not there.
+
+    An image laid out for a few GB and written to a bigger eMMC or card has its backup header
+    in the middle of the disk (the kernel says "Alternate GPT header not at the end of the
+    disk"). Only the header and the backup table move; no partition and no file system is
+    touched. Idempotent: a disk whose header is at the end is not written. Never raises.
+    """
+    try:
+        code, out = runner.run(["findmnt", "-nvo", "SOURCE", "/"], check=False)
+        root_dev = out.strip()
+        disk = _disk_of(runner, root_dev) if root_dev else ""
+        if not disk:
+            log("backup GPT header not checked: cannot tell the root disk")
+            return False
+        diskdev = "/dev/" + disk
+        code, out = runner.run(["blockdev", "--getsz", diskdev], check=False)
+        total = int(out.strip() or 0) if code == 0 else 0
+        code, out = runner.run(["sfdisk", "-J", diskdev], check=False)
+        table = json.loads(out)["partitiontable"] if code == 0 else {}
+        if table.get("label") != "gpt" or not total or "lastlba" not in table:
+            return False
+        if int(table["lastlba"]) >= total - 34:
+            return False  # the header is already at the end
+        log("backup GPT header of %s is not at the end of the disk (last usable sector %s of %d); moving it" % (diskdev, table["lastlba"], total))
+        code, _ = runner.run(["sgdisk", "-e", diskdev], check=False)
+        if code != 0:
+            code, _ = runner.run(["sfdisk", "--relocate", "gpt-bak-std", diskdev], check=False)
+        if code != 0:
+            log("backup GPT header not moved: both sgdisk -e and sfdisk --relocate failed")
+            return False
+        runner.run(["partx", "-u", diskdev], check=False)
+        log("backup GPT header moved to the end of %s" % diskdev)
+        return True
+    except (ValueError, KeyError, OSError, RuntimeError) as e:
+        log("backup GPT header not moved: %s" % e)
+        return False
+
+
 def setup(runner=None, box=None):
     runner = runner or Runner()
     box = box or load_box()
     d = box["data"]
+    if d.get("grow_to_end"):
+        # Before anything reads the table: the grow below then sees the whole disk.
+        relocate_backup_gpt(runner)
     link = path_of("/dev/disk/by-partlabel/" + d["partlabel"])
     request = path_of(DATA_REQUEST)
     if not os.path.exists(link):

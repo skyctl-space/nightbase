@@ -36,6 +36,8 @@ verified**.
 
 ## Growing to the end of the disk (`data.grow_to_end`)
 
+On a box with `grow_to_end`, the service first moves the backup GPT header to the last sector of the root disk when it is not there (the kernel's "Alternate GPT header not at the end of the disk"), once, before the grow reads the table; only the header moves, and a failure is logged and ignored.
+
 A box whose image is a whole disk smaller than its storage (the `rpi` flavour:
 a 6.5 GiB image written to a 32 GB eMMC or an SD card) sets `grow_to_end` in
 `box.json`. At every boot `nightbase-data.service` then, if and only if the
