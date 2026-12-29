@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import unittest
 
 import helpers  # noqa: F401  (puts the library on sys.path)
@@ -14,6 +15,7 @@ from nightbase import power
 PERIOD = 10_000_000
 
 
+@unittest.skipIf(sys.version_info < (3, 11), "Nightbase runs on Python 3.11 or later (tomllib); the Mac's system Python 3.9 cannot read the config")
 class PowerTests(unittest.TestCase):
     def setUp(self):
         power.CHIP_WAIT_S = 0.2

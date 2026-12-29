@@ -6,6 +6,7 @@ nothing here has run on a real Raspberry Pi or ASIAIR Plus."""
 import json
 import os
 import re
+import sys
 import unittest
 
 import helpers
@@ -119,6 +120,7 @@ class BoxFiles(unittest.TestCase):
             self.assertIn(name, script)
         self.assertIn("rpt-rpi-2712", read(os.path.join(RPI, "pins.env")))
 
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib (Python 3.11 or later)")
     def test_boot_states_all_off(self):
         import tomllib
         with open(os.path.join(CM4, "files", "etc", "nightbase", "power", "power.toml"), "rb") as f:
@@ -260,8 +262,8 @@ class GrowData(unittest.TestCase):
         rec = self.recorder()
         self.assertEqual(data.setup(rec, self.root.box), 0)
         self.assertEqual(rec.ran("sgdisk"), [["sgdisk", "-e", "/dev/mmcblk0"]])
-        self.assertEqual(rec.ran("sfdisk"), [["sfdisk", "--no-reread", "-N", "4", "/dev/mmcblk0"]])
-        self.assertEqual(rec.inputs[rec.calls.index(rec.ran("sfdisk")[0])], ", +\n")
+        self.assertEqual(rec.ran("sfdisk", "--no-reread"), [["sfdisk", "--no-reread", "-N", "4", "/dev/mmcblk0"]])
+        self.assertEqual(rec.inputs[rec.calls.index(rec.ran("sfdisk", "--no-reread")[0])], ", +\n")
         self.assertEqual(rec.ran("resize2fs"), [["resize2fs", self.dev]])
         self.assertEqual(rec.ran("e2fsck"), [])  # mounted: no fsck
         self.assertEqual(rec.ran("mkfs.ext4"), [])
@@ -275,25 +277,25 @@ class GrowData(unittest.TestCase):
     def test_not_the_last_partition_no_change(self):
         rec = self.recorder(last=False)
         data.setup(rec, self.root.box)
-        self.assertEqual(rec.ran("sfdisk"), [])
+        self.assertEqual(rec.ran("sfdisk", "--no-reread"), [])
 
     def test_another_disk_no_change(self):
         rec = self.recorder(same_disk=False)
         data.setup(rec, self.root.box)
-        self.assertEqual(rec.ran("sfdisk"), [])
+        self.assertEqual(rec.ran("sfdisk", "--no-reread"), [])
 
     def test_a_box_without_the_flag_never_grows(self):
         box = dict(self.root.box)
         box["data"] = {k: v for k, v in box["data"].items() if k != "grow_to_end"}
         rec = self.recorder()
         data.setup(rec, box)
-        self.assertEqual(rec.ran("sfdisk"), [])
+        self.assertEqual(rec.ran("sfdisk", "--no-reread"), [])
 
     def test_not_a_nightbase_data_partition_is_left_alone(self):
         rec = self.recorder()
         rec.answers[("blkid", "-o", "value", "-s", "TYPE")] = (0, "vfat\n")
         data.setup(rec, self.root.box)
-        self.assertEqual(rec.ran("sfdisk"), [])
+        self.assertEqual(rec.ran("sfdisk", "--no-reread"), [])
 
 
 if __name__ == "__main__":
