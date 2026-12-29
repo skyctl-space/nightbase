@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: one ready beep per boot (boxes with a buzzer; a no-op elsewhere)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/buzzer.md
+After=multi-user.target
+ConditionPathExists=/usr/share/nightbase/box.json
+
+[Service]
+Type=oneshot
+# A "-" so a missing buzzer, a busy line or a missing library never fails the boot.
+ExecStart=-/usr/bin/nightbase-beep ready
+TimeoutStartSec=10
+
+[Install]
+WantedBy=multi-user.target

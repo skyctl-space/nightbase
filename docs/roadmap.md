@@ -40,7 +40,9 @@ what is next and what nobody has checked.
 3. The layer tool (put packages on a pinned base release, repack) and the
    base's own apt component for its packages.
 4. Bluetooth bring-up (the controller needs a retried power-on after attach,
-   per OpenAstro's notes), LEDs, buzzer, button, USB port power.
+   per OpenAstro's notes), LEDs, button, USB port power. (The buzzer has a first version: `nightbase-beep`,
+   `docs/buzzer.md`; a switch from the layer's own settings, through the planned
+   `nightbase-box` verbs, is still to do.)
 5. A weekly second build compared with `diffoscope`.
 
 ## Unverified (all of it, on hardware)

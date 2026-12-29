@@ -183,6 +183,8 @@
       "properties": {
         "of_node": {"type": "string"},
         "gpio": {"type": "integer", "minimum": 0, "description": "A plain GPIO line (Raspberry Pi numbering) when no driver owns the buzzer."},
+        "kind": {"enum": ["active", "passive", "unknown"], "description": "active: a level makes the sound (nightbase-beep holds the line high); passive: it needs a tone (nightbase-beep toggles the line). Absent or unknown: treated as active."},
+        "tone_hz": {"type": "integer", "minimum": 100, "maximum": 20000, "description": "The tone for a passive buzzer, in Hz."},
         "pin": {"type": "string"},
         "notes": {"type": "string"}
       }
