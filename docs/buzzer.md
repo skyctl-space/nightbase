@@ -75,7 +75,7 @@ like noise (sleep jitter of about 100 us); a tone timed by a busy-wait on
 `time.perf_counter()` sounded clean. 1500 Hz sounded best at first, 2000 and 2700 are fine, 4000 is too piercing; the owner
 then chose **1900 Hz by ear on a live unit, 2026-12-29**. The ready beep is two beeps of 50 ms at 1900 Hz with a
 120 ms gap, high for only 25% of each period (softer, less metallic than 50%); the error beep
-is two long low beeps, 1200 Hz, 300 ms each with a 150 ms gap, duty 50%. All chosen by ear on a live
+is two long low beeps, 1200 Hz, 300 ms each with a 150 ms gap, duty 20%. All chosen by ear on a live
 unit, 2026-12-29. The duty is per pattern (0.05 to 0.5, default 0.5); total sound is capped at 1 s.
 A pattern may give a beep its own tone (`--pattern 1900:50,120,1200:150`); `--tone` overrides every tone.
 The tone loop sets the line high, spins until the on-time ends, sets it low, and spins until the next

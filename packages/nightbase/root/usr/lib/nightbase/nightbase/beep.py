@@ -59,7 +59,7 @@ PATTERNS = {
     "test": [150],
 }
 # the share of each tone period the line is high (0.05 to 0.5); less is softer. Chosen by ear.
-DUTY = {"ready": 0.25}
+DUTY = {"ready": 0.25, "error": 0.2}
 DEFAULT_DUTY = 0.5
 MIN_DUTY, MAX_DUTY = 0.05, 0.5
 OFF_WORDS = {"false", "0", "off", "no", "disabled"}

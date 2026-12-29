@@ -123,8 +123,8 @@ class BeepTests(unittest.TestCase):
         self.assertAlmostEqual(self.clock.now, 0.05 + 0.12 + 0.05, places=2)
         self.run_beep("error")
         line = self.lines[1]
-        for _, d in line.pulses():  # 50% of a 1200 Hz period
-            self.assertAlmostEqual(d, 0.5 / 1200, places=7)
+        for _, d in line.pulses():  # 20% of a 1200 Hz period
+            self.assertAlmostEqual(d, 0.2 / 1200, places=7)
         self.assertEqual(len(line.pulses()), 2 * 360)  # two 300 ms beeps
         self.assertNotEqual(beep.PATTERNS["ready"], beep.PATTERNS["error"])
         self.assertTrue(line.ends_low())
