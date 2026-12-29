@@ -19,8 +19,12 @@ HARD SAFETY RULES (see docs/buzzer.md):
 Drive modes:
   high  (default) the line is held high for the length of a beep: an ACTIVE buzzer
   tone  the line is toggled at HZ (100 to 20000) for the length of a beep: a PASSIVE
-        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=2700` in /etc/nightbase/buzzer.conf,
-        or `buzzer.kind: "passive"` and `buzzer.tone_hz` in box.json.
+        buzzer. `--tone HZ`, or `mode=tone` and `tone_hz=1500` in /etc/nightbase/buzzer.conf,
+        or `buzzer.kind: "passive"` and `buzzer.tone_hz` in box.json (the default when
+        box.json says passive). The half-periods are timed by a busy-wait on
+        time.perf_counter() against accumulated deadlines (time.sleep() jitter of about
+        100 us sounds like noise); it costs one core for the length of the beep (well
+        under a second) and needs no realtime scheduling.
 
 Switch it off: `echo false | sudo tee /etc/nightbase/buzzer.enabled` (a missing file
 means on).
@@ -43,7 +47,7 @@ CONF_FILE = ETC_DIR + "/buzzer.conf"
 MAX_HIGH_S = 1.0  # the line is never high longer than this in total
 MAX_ELEMENT_S = 0.5  # one beep, or one gap
 MIN_TONE_HZ, MAX_TONE_HZ = 100, 20000
-DEFAULT_TONE_HZ = 2700
+DEFAULT_TONE_HZ = 1500
 CONSUMER = "nightbase-beep"
 
 # milliseconds, alternating on, off, on, ...
@@ -139,11 +143,17 @@ def real_sleep(seconds):
         time.sleep(seconds)
 
 
+def spin_until(deadline, clock=time.perf_counter):
+    """Busy-wait until `clock()` reaches `deadline` (a tone's half-periods need exact edges)."""
+    while clock() < deadline:
+        pass
+
+
 class Guard:
     """Wraps a line: counts the time it was high and refuses more than MAX_HIGH_S in total."""
 
-    def __init__(self, line, clock=time.perf_counter, sleep=real_sleep):
-        self.line, self.clock, self.sleep = line, clock, sleep
+    def __init__(self, line, clock=time.perf_counter, sleep=real_sleep, spin=spin_until):
+        self.line, self.clock, self.sleep, self.spin = line, clock, sleep, spin
         self.spent = 0.0
         self._since = None
 
@@ -171,13 +181,24 @@ class Guard:
         return True
 
     def tone_for(self, seconds, hz):
-        """A square wave at `hz` for `seconds` (the line is high half of the time)."""
+        """A square wave at `hz` for `seconds` (the line is high half of the time).
+
+        Every edge is a deadline accumulated from the start (t += half), so the
+        frequency does not drift, and the wait for it is a busy-wait."""
         half = 1.0 / (2 * hz)
-        end = self.clock() + min(seconds, MAX_ELEMENT_S)
-        while self.clock() < end:
-            if not self.high_for(half):
-                break
-            self.sleep(half)
+        t = self.clock()
+        end = t + min(seconds, MAX_ELEMENT_S)
+        try:
+            while t + half <= end and self.remaining() >= half:
+                self._since = self.clock()
+                self.line.set(True)
+                t += half
+                self.spin(t)
+                self.low()
+                t += half
+                self.spin(t)
+        finally:
+            self.low()
 
 
 # -- configuration ----------------------------------------------------------------
@@ -285,7 +306,7 @@ def _on_signal(signum, frame):
     raise _Stop()
 
 
-def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.perf_counter, sleep=real_sleep):
+def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.perf_counter, sleep=real_sleep, spin=None):
     """Returns the exit code. Never raises; never leaves the line high."""
     try:
         box = load_box(required=False)
@@ -315,7 +336,7 @@ def beep(kind="ready", pattern=None, tone=None, opener=GpiodLine, clock=time.per
     code = 0
     try:
         line = opener(gpio)
-        guard = Guard(line, clock, sleep)
+        guard = Guard(line, clock, sleep, spin or (lambda d: spin_until(d, clock)))
         play(guard, pat, mode, hz)
     except _Stop:
         log("beep: interrupted")
@@ -345,6 +366,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="nightbase-beep", description="Beep the box's buzzer (plain GPIO output, never PWM).")
     ap.add_argument("kind", nargs="?", default="ready", choices=sorted(PATTERNS))
     ap.add_argument("--pattern", metavar="ON,OFF,ON,...", help="milliseconds, alternating beep and silence")
-    ap.add_argument("--tone", type=int, metavar="HZ", help="toggle the line at HZ (a passive buzzer); default is held high (an active buzzer)")
+    ap.add_argument("--tone", type=int, metavar="HZ", help="toggle the line at HZ (a passive buzzer); default follows box.json (a passive buzzer: tone; else held high, an active buzzer)")
     a = ap.parse_args(argv)
     return beep(a.kind, a.pattern, a.tone)
