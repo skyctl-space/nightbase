@@ -119,6 +119,10 @@ in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service
 # left in the image by the build would keep Wi-Fi off; nightbase-radio unblocks it again once a
 # country is set, and saves the new state itself. Ship none.
 rm -f "$R"/var/lib/systemd/rfkill/*wlan* "$R"/var/lib/systemd/rfkill/*:wlan
+# NetworkManager's own Wi-Fi switch (WirelessEnabled in its state file) drives rfkill when it
+# starts: a false baked into the image would block Wi-Fi again after nightbase-radio unblocked it.
+# Ship no state file at all (NetworkManager's default is on).
+rm -f "$R"/var/lib/NetworkManager/NetworkManager.state
 # Any wired interface, DHCP, retried for ever. Mode 0600 or NetworkManager ignores the file.
 install -d -m 0755 "$R/etc/NetworkManager/system-connections"
 cat > "$R/etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection" <<'NMC'
@@ -238,7 +242,8 @@ in_root systemd-analyze verify --man=no \
     /usr/lib/systemd/system/nightbase-hotspot.service \
     /usr/lib/systemd/system/nightbase-ssh-hostkeys.service \
     /usr/lib/systemd/system/nightbase-ssh-recovery.service \
-    /usr/lib/systemd/system/nightbase-radio.service
+    /usr/lib/systemd/system/nightbase-radio.service \
+    /usr/lib/systemd/system/nightbase-radio-late.service
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
@@ -247,6 +252,8 @@ test "$(in_root stat -c '%U:%G %a' /etc/nightbase/power)" = "root:power 2775" ||
 test "$(in_root stat -c '%U:%G %a' /etc/nightbase)" = "root:root 755" || { echo "/etc/nightbase is not root-only" >&2; exit 1; }
 # Ethernet first-boot checks: no hotspot or Wi-Fi profile needed, wired DHCP profile present and readable by NM.
 test "$(in_root stat -c '%U:%G %a' /etc/NetworkManager/system-connections/nightbase-ethernet.nmconnection)" = "root:root 600" || { echo "nightbase-ethernet profile: wrong owner or mode" >&2; exit 1; }
+! grep -rqsi '^[[:space:]]*WirelessEnabled[[:space:]]*=[[:space:]]*false' "$R/var/lib/NetworkManager" "$R/etc/NetworkManager" || { echo "the image has WirelessEnabled=false baked in" >&2; exit 1; }
+! find "$R/var/lib/systemd/rfkill" -name '*wlan*' -type f 2>/dev/null | grep -q . || { echo "the image has a saved wlan rfkill state" >&2; exit 1; }
 for u in ssh NetworkManager avahi-daemon; do
     in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
 done

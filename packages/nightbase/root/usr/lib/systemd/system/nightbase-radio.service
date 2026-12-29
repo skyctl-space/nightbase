@@ -3,7 +3,7 @@
 Description=Nightbase: clear the soft block on Wi-Fi (with a country) and Bluetooth
 Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/network.md
 After=systemd-rfkill.service
-Before=bluetooth.service
+Before=NetworkManager.service bluetooth.service
 
 [Service]
 Type=oneshot

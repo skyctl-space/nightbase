@@ -72,6 +72,13 @@ What happens to Wi-Fi:
   usable radio. With no country the radio is left blocked (a layer sets a
   country, `iw reg set XX`, then `rfkill unblock wifi`). The image ships no
   saved wlan block state in `/var/lib/systemd/rfkill/`.
+  NetworkManager has its own Wi-Fi switch (`WirelessEnabled` in
+  `/var/lib/NetworkManager/NetworkManager.state`) and drives rfkill from it when it
+  starts, which undoes an unblock made before it. So with a country,
+  `nightbase-radio.service` (before NetworkManager) also sets that switch to
+  true, and `nightbase-radio-late.service` (after NetworkManager) runs
+  `rfkill unblock wifi` and `nmcli radio wifi on`. The image ships no
+  NetworkManager state file. With no country nothing here touches either.
 - Bluetooth is not part of the hotspot: on boxes with a Bluetooth chip
   (`radio.bluetooth_chip` in `box.json`) `nightbase-radio.service` runs
   `rfkill unblock bluetooth` at every boot (fail soft), before `bluetooth.service`
