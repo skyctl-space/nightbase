@@ -109,9 +109,9 @@ in_root systemctl mask rpi-eeprom-update.service rpi-resize.service regenerate_s
 # SSH and <host>.local whatever the seed holds, and without the hotspot or Wi-Fi.
 # Bluetooth (BlueZ), and mDNS lookups so the box resolves other .local names (a layer finds
 # mounts and cameras that way). Raspberry Pi OS Lite has them; install what is missing.
-if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill >/dev/null 2>&1; then
+if ! in_root dpkg -s bluez libnss-mdns avahi-daemon rfkill python3-libgpiod >/dev/null 2>&1; then
     in_root env DEBIAN_FRONTEND=noninteractive apt-get update
-    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez libnss-mdns avahi-daemon rfkill
+    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez libnss-mdns avahi-daemon rfkill python3-libgpiod
 fi
 grep -Eq '^hosts:.*mdns4_minimal' "$R/etc/nsswitch.conf" || { echo "nsswitch.conf has no mdns4_minimal" >&2; exit 1; }
 in_root systemctl enable ssh.service NetworkManager.service avahi-daemon.service bluetooth.service
@@ -243,7 +243,8 @@ in_root systemd-analyze verify --man=no \
     /usr/lib/systemd/system/nightbase-ssh-hostkeys.service \
     /usr/lib/systemd/system/nightbase-ssh-recovery.service \
     /usr/lib/systemd/system/nightbase-radio.service \
-    /usr/lib/systemd/system/nightbase-radio-late.service
+    /usr/lib/systemd/system/nightbase-radio-late.service \
+    /usr/lib/systemd/system/nightbase-beep-ready.service
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
@@ -258,6 +259,10 @@ for u in ssh NetworkManager avahi-daemon; do
     in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
 done
 in_root systemctl is-enabled bluetooth.service >/dev/null || { echo "bluetooth.service is not enabled" >&2; exit 1; }
+# The ready beep (docs/buzzer.md): the unit is enabled on every box (a no-op without a buzzer), the
+# library it drives the line with is there. (The image build never drives the line.)
+in_root systemctl is-enabled nightbase-beep-ready.service >/dev/null || { echo "nightbase-beep-ready.service is not enabled" >&2; exit 1; }
+in_root python3 -c 'import gpiod' || { echo "python3-libgpiod is missing (nightbase-beep)" >&2; exit 1; }
 in_root systemctl is-enabled nightbase-seed-firmware.service >/dev/null || { echo "nightbase-seed-firmware.service is not enabled" >&2; exit 1; }
 for u in nightbase-usb-reprobe nightbase-initramfs-firmware; do
     in_root systemctl is-enabled "$u.service" >/dev/null || { echo "$u.service is not enabled" >&2; exit 1; }
