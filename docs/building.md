@@ -31,6 +31,22 @@ Colima. There is no emulation: an x86-64 engine is refused.
    `SOURCE_DATE_EPOCH`.
 5. `build/check-forbidden.py --tar` fails the build on any ZWO or Broadcom
    file.
+   `build/check-owners.py` (`--dir` on the finished root, `--tar` on the root
+   tarball) fails the build when `/` or anything directly in `/etc`, `/usr`,
+   `/var`, `/opt` or `/boot` is not root's, or when anything else is owned by a
+   login user (uid 1000 to 59999). The only exceptions are `/home` below its top
+   (the user's home) and `/srv/data` (the data partition's file system, which
+   belongs to `astro` on purpose; its mount point in the image is root's).
+   Layers built on the image (SkyCtl OS) run the same check on their result.
+   The beta images (0.1.0-beta.2 of Nightbase and of SkyCtl OS) shipped `/`,
+   `/etc` and some folders below it owned by uid 1000 because the SkyCtl OS
+   layer copied its overlay with `cp -a`, which keeps the owner of the source
+   files. At every boot `nightbase-rootowner.service` (before
+   `systemd-tmpfiles-setup`) gives such an entry back to root and logs each path
+   it changed; on a healthy box it only reads. Nightbase is part of the image
+   and is not updated by a package source, so a box flashed with a beta image
+   gets the repair only from a newer image (or by running
+   `sudo nightbase-rootowner repair` once the package is on it).
 6. `build/make-ext4.py` makes the ext4 image for the root partition (fixed
    UUID, hash seed and clock).
 

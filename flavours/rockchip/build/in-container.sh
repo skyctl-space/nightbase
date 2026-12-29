@@ -57,7 +57,7 @@ mmdebstrap \
     --dpkgopt='path-exclude=/usr/share/locale/*' \
     --dpkgopt='path-include=/usr/share/locale/locale.alias' \
     --skip=download/empty \
-    --setup-hook='mkdir -p "$1/var/cache/apt/archives" && cp -a /cache/apt/. "$1/var/cache/apt/archives/" 2>/dev/null || true' \
+    --setup-hook='mkdir -p "$1/var/cache/apt/archives" && cp -a /cache/apt/. "$1/var/cache/apt/archives/" 2>/dev/null; chown 0:0 "$1/var/cache/apt/archives"; chmod 755 "$1/var/cache/apt/archives" || true' \
     --essential-hook='cp -an "$1"/var/cache/apt/archives/*.deb /cache/apt/ 2>/dev/null || true' \
     --customize-hook='cp -an "$1"/var/cache/apt/archives/*.deb /cache/apt/ 2>/dev/null || true' \
     --customize-hook="$FB/customize.sh \"\$1\"" \
@@ -67,6 +67,7 @@ EOF
 
 echo "== forbidden-files check on the root file system"
 python3 "$W/build/check-forbidden.py" --tar "$OUT/rootfs.tar"
+python3 "$W/build/check-owners.py" --tar "$OUT/rootfs.tar"
 
 echo "== ext4 image for the root partition"
 python3 "$W/build/make-ext4.py" "$OUT/rootfs.tar" "$OUT/rootfs.ext4"

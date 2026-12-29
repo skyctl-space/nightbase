@@ -308,6 +308,9 @@ done
 echo "== forbidden-files check on the whole image content (root and boot)"
 python3 "$W/build/check-forbidden.py" --dir "$R" --allow-list "$S/distro-firmware.list"
 
+echo "== owner check: nothing outside /home and /srv/data is owned by a login user, / and /etc are root's"
+python3 "$W/build/check-owners.py" --dir "$R"
+
 echo "== every file no newer than SOURCE_DATE_EPOCH"
 find "$R" -xdev -newermt "@$SOURCE_DATE_EPOCH" -print0 | xargs -0r touch -h --no-dereference -d "@$SOURCE_DATE_EPOCH"
 find "$R/boot/firmware" -newermt "@$SOURCE_DATE_EPOCH" -print0 | xargs -0r touch -h -d "@$SOURCE_DATE_EPOCH"
@@ -315,6 +318,7 @@ sync
 echo "== root tarball (the root partition only, for layers to build on)"
 tar -C "$R" --one-file-system --sort=name --numeric-owner --xattrs --acls --mtime="@$SOURCE_DATE_EPOCH" --clamp-mtime -cf "$S/rootfs.tar" .
 python3 "$W/build/check-forbidden.py" --tar "$S/rootfs.tar" --allow-list "$S/distro-firmware.list"
+python3 "$W/build/check-owners.py" --tar "$S/rootfs.tar"
 unmount_all
 trap - EXIT
 
