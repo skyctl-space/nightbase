@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: record the boot options this start used (the Wi-Fi antenna)
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/box-command.md
+ConditionPathExists=/usr/share/nightbase/box.json
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nightbase-box record-boot
+TimeoutStartSec=20
+
+[Install]
+WantedBy=sysinit.target

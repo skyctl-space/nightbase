@@ -244,7 +244,9 @@ in_root systemd-analyze verify --man=no \
     /usr/lib/systemd/system/nightbase-ssh-recovery.service \
     /usr/lib/systemd/system/nightbase-radio.service \
     /usr/lib/systemd/system/nightbase-radio-late.service \
-    /usr/lib/systemd/system/nightbase-beep-ready.service
+    /usr/lib/systemd/system/nightbase-beep-ready.service \
+    /usr/lib/systemd/system/nightbase-box-boot.service \
+    /usr/lib/systemd/system/nightbase-box@.service
 in_root /usr/bin/nightbase-power list
 in_root /usr/sbin/nightbase-seed --help >/dev/null
 in_root /usr/sbin/nightbase-data status >/dev/null
@@ -272,6 +274,8 @@ in_root systemctl is-enabled bluetooth.service >/dev/null || { echo "bluetooth.s
 # The ready beep (docs/buzzer.md): the unit is enabled on every box (a no-op without a buzzer), the
 # library it drives the line with is there. (The image build never drives the line.)
 in_root systemctl is-enabled nightbase-beep-ready.service >/dev/null || { echo "nightbase-beep-ready.service is not enabled" >&2; exit 1; }
+in_root systemctl is-enabled nightbase-box-boot.service >/dev/null || { echo "nightbase-box-boot.service is not enabled" >&2; exit 1; }
+in_root /usr/sbin/nightbase-box status >/dev/null
 in_root python3 -c 'import gpiod' || { echo "python3-libgpiod is missing (nightbase-beep)" >&2; exit 1; }
 in_root systemctl is-enabled nightbase-seed-firmware.service >/dev/null || { echo "nightbase-seed-firmware.service is not enabled" >&2; exit 1; }
 for u in nightbase-usb-reprobe nightbase-initramfs-firmware; do

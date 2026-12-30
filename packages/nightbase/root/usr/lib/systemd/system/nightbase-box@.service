@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Nightbase: box setting %i
+Documentation=https://github.com/skyctl-space/nightbase/blob/main/docs/box-command.md
+ConditionPathExists=/usr/share/nightbase/box.json
+
+[Service]
+Type=oneshot
+# The instance is one fixed verb (antenna-internal, antenna-external); the command takes no other argument.
+ExecStart=/usr/sbin/nightbase-box %i
+TimeoutStartSec=20
