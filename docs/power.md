@@ -34,6 +34,10 @@ the lines are also driven low by `config.txt` from the moment the firmware reads
 it. `dc3` (GPIO 26) is on/off only. See `docs/box-asiair-plus-cm4.md`.
 Unverified on hardware.
 
+The ToupTek StellaVita (original) is the same, on GPIO 18, 10, 17 and 4, all four
+able to dim; GPIO 9 and 11 (its USB hub) are held high by `config.txt` and are not
+ports (`docs/box-touptek-stellavita-cm4.md`). Unverified on hardware.
+
 ## Command
 
 ```sh

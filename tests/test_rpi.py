@@ -16,6 +16,7 @@ from nightbase import data, seed
 RPI = os.path.join(helpers.FLAVOURS, "rpi")
 CM4 = os.path.join(RPI, "boxes", "asiair-plus-cm4")
 PI = os.path.join(RPI, "boxes", "raspberry-pi")
+SV = os.path.join(RPI, "boxes", "touptek-stellavita-cm4")
 
 
 def box(path):
@@ -141,6 +142,87 @@ class BoxFiles(unittest.TestCase):
             for name in files:
                 self.assertNotIn("renesas_usb_fw", name.lower())
                 self.assertFalse(name.lower().endswith(".mem"), name)
+
+
+class StellaVitaBox(unittest.TestCase):
+    """The ToupTek StellaVita (original, CM4). Facts from open-astro's notes; never run on a unit."""
+
+    def active(self, name):
+        return [l.strip() for l in read(os.path.join(SV, name)).splitlines() if l.strip() and not l.startswith("#")]
+
+    def test_ports_hub_and_buzzer_pins(self):
+        b = box(SV)
+        self.assertEqual({p["id"]: p["pin"] for p in b["power_outputs"]},
+                         {"dc1": "GPIO18", "dc2": "GPIO10", "dc3": "GPIO17", "dc4": "GPIO4"})
+        self.assertEqual({u["pin"] for u in b["usb_power"]}, {"GPIO9", "GPIO11"})
+        self.assertEqual(b["buzzer"]["gpio"], 12)
+        self.assertFalse(b["verified_on_hardware"])
+        self.assertEqual(b["flavour"], "rpi")
+        self.assertEqual(b["image"], box(CM4)["image"])
+        for p in b["power_outputs"]:
+            self.assertIn("unverified", p["notes"])
+            # the hub's power lines are never offered as ports
+            self.assertNotIn(p["pin"], ("GPIO9", "GPIO11"))
+        self.assertEqual(b["install"]["method"], "rpiboot-usb-disk")
+        self.assertTrue(b["install"]["requires_full_backup"])
+        self.assertTrue(b["install"]["opens_case"])
+
+    def test_12v_lines_low_and_hub_lines_high(self):
+        gpio = {}
+        for l in self.active("config.txt.fragment"):
+            if l.startswith("gpio="):
+                pins, mode = l[len("gpio="):].split("=")
+                gpio[tuple(sorted(int(x) for x in pins.split(",")))] = mode.split(",")
+        self.assertEqual(set(gpio), {(4, 10, 17, 18), (9, 11)})
+        ports, hub = gpio[(4, 10, 17, 18)], gpio[(9, 11)]
+        self.assertIn("dl", ports)
+        self.assertNotIn("dh", ports)
+        self.assertIn("dh", hub)
+        self.assertNotIn("dl", hub)
+
+    def test_host_mode_antenna_and_no_bluetooth_disable(self):
+        act = self.active("config.txt.fragment")
+        self.assertIn("dtoverlay=dwc2,dr_mode=host", act)
+        # dwc2 only under [cm4], and the section ends before the include
+        self.assertLess(act.index("[cm4]"), act.index("dtoverlay=dwc2,dr_mode=host"))
+        self.assertEqual(act[-2:], ["[all]", "include nightbase-user.txt"])
+        self.assertEqual([l for l in act if l.startswith("dtparam=ant") or "disable-bt" in l], [])
+        self.assertEqual(box(SV)["boot_config"]["defaults"], {"antenna": "external"})
+
+    def test_overlay_matches_box_json_and_leaves_hub_and_buzzer_alone(self):
+        b = box(SV)
+        dts = read(os.path.join(SV, "dts", "nightbase-touptek-stellavita.dts"))
+        for p in b["power_outputs"]:
+            node = p["of_node"].lstrip("/")
+            m = re.search(r"%s \{.*?gpios = <&gpio (\d+) 0>;" % re.escape(node), dts, re.S)
+            self.assertIsNotNone(m, node)
+            self.assertEqual("GPIO" + m.group(1), p["pin"])
+        for pin in (9, 11, 12):
+            self.assertNotIn("<&gpio %d " % pin, dts)
+        self.assertEqual(re.search(r"brcm,pins = <([^>]*)>", dts).group(1).split(), ["18", "10", "17", "4"])
+        self.assertIn("dtoverlay=nightbase-touptek-stellavita", self.active("config.txt.fragment"))
+
+    def test_boot_states_all_off(self):
+        for rel in (("etc", "nightbase", "power", "power.toml"),):
+            text = read(os.path.join(SV, "files", *rel))
+            for port in ("dc1", "dc2", "dc3", "dc4"):
+                self.assertIn('%s = "off"' % port, text)
+
+    def test_the_renesas_firmware_comes_only_from_the_seed(self):
+        fw = box(SV)["firmware"]
+        self.assertEqual([f["seed_name"] for f in fw], ["renesas_usb_fw.mem"])
+        self.assertFalse(fw[0]["required"])
+        for dirpath, _, files in os.walk(SV):
+            for name in files:
+                self.assertNotIn("renesas_usb_fw", name.lower())
+                self.assertFalse(name.lower().endswith(".mem"), name)
+
+    def test_the_buzzer_is_a_plain_gpio_and_not_a_port(self):
+        from nightbase import beep
+        b = box(SV)
+        self.assertEqual(beep.buzzer_gpio(b), 12)
+        self.assertNotIn(12, beep.power_gpios(b))
+        self.assertEqual(b["buzzer"]["kind"], "passive")
 
 
 class SeedOnCm4(unittest.TestCase):

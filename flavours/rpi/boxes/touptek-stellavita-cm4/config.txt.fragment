@@ -1,0 +1,21 @@
+# Nightbase, box touptek-stellavita-cm4 (original StellaVita, a CM4). NOT run on a real unit.
+[all]
+# The four 12 V outputs (GPIO 18, 10, 17, 4) are driven LOW (off) as soon as the
+# firmware reads this file. Open-astro's image drives them high at power-on; Nightbase does
+# not: a port is switched on only by the power layer (power.toml, nightbase-power).
+# (Before this line is read the pins keep the SoC's reset pull-down; unverified.)
+gpio=18,10,17,4=op,dl,pd
+# GPIO 9 and 11 power the internal USB hub: driven HIGH from here on, never a port,
+# never touched by user space. Without them the USB 2 ports and the card reader are dead.
+gpio=9,11=op,dh
+# One software-PWM chip per port (the kernel's pwm-gpio driver): /pwm-dc1 .. /pwm-dc4.
+dtoverlay=nightbase-touptek-stellavita
+# The internal USB 2 hub hangs off the CM4's own USB controller (dwc2), which must be a host.
+[cm4]
+dtoverlay=dwc2,dr_mode=host
+[all]
+# The antenna is NOT set here: nightbase-user.txt (included below) holds exactly one
+# antenna line. The image writes the box's default (box.json boot_config.defaults:
+# external, dtparam=ant2) and the seed's boot.antenna rewrites the file whole.
+# Bluetooth is left on: no pi3-disable-bt / disable-bt.
+include nightbase-user.txt

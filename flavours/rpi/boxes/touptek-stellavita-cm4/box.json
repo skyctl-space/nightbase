@@ -1,0 +1,171 @@
+{
+  "$schema": "../../../../schema/box.schema.json",
+  "schema_version": 1,
+  "id": "touptek-stellavita-cm4",
+  "name": "ToupTek StellaVita (Raspberry Pi CM4, original model)",
+  "flavour": "rpi",
+  "verified_on_hardware": false,
+  "notes": "Never booted; not verified on hardware. Pins, the USB 3 controller, the external antenna and the dwc2 host mode come from open-astro's hardware notes for the original StellaVita (GPL-2.0, credited in NOTICE.md; nothing is copied from it); nothing has run on a real unit. Original model only (CM4): the StellaVita Pro (RK3588) is a different board and is not supported. Which of dc1 to dc4 is which socket on the case, and the state of the ports at the stock power-on, are not known. GPIO 9 and 11 power the internal USB hub: held high from early boot, never a port.",
+  "soc": "brcm,bcm2711",
+  "partitions": {
+    "boot": "boot",
+    "root": "rootfs",
+    "seed": "seed",
+    "data": "data"
+  },
+  "seed": {
+    "partlabel": "seed",
+    "after_use": "zero"
+  },
+  "data": {
+    "partlabel": "data",
+    "fs_label": "data",
+    "filesystem": "ext4",
+    "mountpoint": "/srv/data",
+    "grow_to_end": true
+  },
+  "image": {
+    "kind": "disk",
+    "partition_table": "gpt",
+    "min_storage_gb": 8,
+    "partitions": [
+      {
+        "role": "boot",
+        "filesystem": "vfat",
+        "size_mib": 512
+      },
+      {
+        "role": "root",
+        "filesystem": "ext4",
+        "size_mib": 6144
+      },
+      {
+        "role": "seed",
+        "filesystem": "raw",
+        "size_mib": 16
+      },
+      {
+        "role": "data",
+        "filesystem": "ext4",
+        "size_mib": 256,
+        "grows_to_end_of_disk": true
+      }
+    ]
+  },
+  "install": {
+    "method": "rpiboot-usb-disk",
+    "requires_full_backup": true,
+    "opens_case": true,
+    "notes": "The case is opened once to short the two nRPIBOOT pads next to the SD slot; the installer then writes the whole eMMC as a USB disk (rpiboot) after a full backup of it. The SkyCtl Imager identifies the box from that backup first, because a StellaVita and an ASIAIR Plus CM4 look the same in rpiboot mode and the wrong image leaves the StellaVita's USB hub dead."
+  },
+  "firmware": [
+    {
+      "seed_name": "renesas_usb_fw.mem",
+      "install_as": [
+        "renesas_usb_fw.mem"
+      ],
+      "for": "usb",
+      "required": false,
+      "probe": {
+        "bus": "pci",
+        "ids": [
+          "1912:0014",
+          "1912:0015"
+        ]
+      }
+    }
+  ],
+  "boot_config": {
+    "file": "/boot/firmware/nightbase-user.txt",
+    "defaults": {
+      "antenna": "external"
+    },
+    "options": {
+      "antenna": {
+        "internal": [
+          "dtparam=ant1"
+        ],
+        "external": [
+          "dtparam=ant2"
+        ]
+      }
+    }
+  },
+  "radio": {
+    "wifi_interface": "wlan0",
+    "wifi_chip": "CM4 on-board Wi-Fi (Cypress CYW43455, brcmfmac); the stock system's firmware is not shipped; the module variant by part number is unconfirmed",
+    "bluetooth_chip": "CM4 on-board Bluetooth (CYW43455, UART); not checked on this board",
+    "hotspot_bands": [
+      "a",
+      "bg"
+    ]
+  },
+  "power_outputs": [
+    {
+      "id": "dc1",
+      "name": "DC 1",
+      "kind": "pwm",
+      "of_node": "/pwm-dc1",
+      "channel": 0,
+      "can_dim": true,
+      "period_ns": 10000000,
+      "volts": 12,
+      "pin": "GPIO18",
+      "notes": "GPIO 18 per open-astro's notes (unverified); software PWM with the kernel's pwm-gpio driver; which socket on the case is not known"
+    },
+    {
+      "id": "dc2",
+      "name": "DC 2",
+      "kind": "pwm",
+      "of_node": "/pwm-dc2",
+      "channel": 0,
+      "can_dim": true,
+      "period_ns": 10000000,
+      "volts": 12,
+      "pin": "GPIO10",
+      "notes": "GPIO 10 per open-astro's notes (unverified); software PWM with the kernel's pwm-gpio driver; which socket on the case is not known"
+    },
+    {
+      "id": "dc3",
+      "name": "DC 3",
+      "kind": "pwm",
+      "of_node": "/pwm-dc3",
+      "channel": 0,
+      "can_dim": true,
+      "period_ns": 10000000,
+      "volts": 12,
+      "pin": "GPIO17",
+      "notes": "GPIO 17 per open-astro's notes (unverified); software PWM with the kernel's pwm-gpio driver; which socket on the case is not known"
+    },
+    {
+      "id": "dc4",
+      "name": "DC 4",
+      "kind": "pwm",
+      "of_node": "/pwm-dc4",
+      "channel": 0,
+      "can_dim": true,
+      "period_ns": 10000000,
+      "volts": 12,
+      "pin": "GPIO4",
+      "notes": "GPIO 4 per open-astro's notes (unverified); software PWM with the kernel's pwm-gpio driver; which socket on the case is not known"
+    }
+  ],
+  "leds": [],
+  "buzzer": {
+    "gpio": 12,
+    "pin": "GPIO12",
+    "kind": "passive",
+    "tone_hz": 1900,
+    "notes": "piezo on GPIO 12, bit-banged by the stock software (open-astro's notes, unverified). Passive is assumed from that and the tone is the ASIAIR box's; both unverified. A plain GPIO, claimed by no driver; GPIO 12 is a hardware-PWM pin on the BCM2711 and is never put in a PWM function"
+  },
+  "usb_power": [
+    {
+      "id": "hub-power-1",
+      "pin": "GPIO9"
+    },
+    {
+      "id": "hub-power-2",
+      "pin": "GPIO11"
+    }
+  ]
+}
