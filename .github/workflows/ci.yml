@@ -35,6 +35,8 @@ jobs:
         env:
           NIGHTBASE_REQUIRE_JSONSCHEMA: "1"
         run: python -m unittest discover -s tests -v
+      - name: Manifest signing (a throwaway key made on the runner, checked with openssl)
+        run: build/check-signing.sh
 
   rootfs:
     name: Image (arm64, ${{ matrix.flavour }} / ${{ matrix.box }})
