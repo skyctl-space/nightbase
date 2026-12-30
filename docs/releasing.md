@@ -24,5 +24,5 @@ release assets as the workflow artifact `release-assets` (7 days). No tag, no re
 The shipped manifest leaves out `files` (the rootfs tarball is a build output, not an asset). GitHub's limit is
 2 GiB per asset; `build/release.py` fails the build over it (the bundles are about 0.6 GB; no splitting exists).
 
-Boxes: `asiair-plus-cm4` and `raspberry-pi`. **`asiair-plus-rk3568` is not released:** it has no boot image and no
+Boxes: `asiair-plus-cm4` and `raspberry-pi`. `touptek-stellavita-cm4` is built in CI but **not released** until a unit has booted it. **`asiair-plus-rk3568` is not released:** it has no boot image and no
 bundle manifest yet (`docs/roadmap.md`).

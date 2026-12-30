@@ -61,6 +61,26 @@ That Bluetooth works on this carrier (the radio comes up soft-blocked and is
 unblocked at boot) is a fact from the release notes of open-astro/araos-zwo-asiair-plus-cm4,
 used as a fact only; no code is copied.
 
+### The ToupTek StellaVita (Raspberry Pi CM4, original model)
+
+The `touptek-stellavita-cm4` box uses facts from
+[open-astro/araos-touptek-stellavita-cm4](https://github.com/open-astro/araos-touptek-stellavita-cm4)
+(GPL-2.0; Joey Troy, OpenAstro, JT Astro) and the notes of its AlpacaBridge power-port
+driver: the module (CM4, inspected with 4 GB RAM and 32 GB eMMC), the four 12 V outputs
+on GPIO 18, 10, 17 and 4, GPIO 9 and 11 as the power of the internal USB hub, the
+buzzer on GPIO 12, the Renesas uPD720201 USB 3 controller needing `renesas_usb_fw.mem`,
+the external antenna (`dtparam=ant2`), the `dwc2` host mode for the internal USB 2
+hub, and that the board is flashed through the CM4's USB boot with the nRPIBOOT pads
+shorted. Nightbase reimplements what it needs (its own overlay and `config.txt` lines);
+it copies **no** script, file or code from that repository or from AlpacaBridge
+(AGPL-3.0), **nothing from its `hardware/` folder** (ToupTek's files, published without
+a licence) and **not its copy of the Renesas firmware**: the firmware comes from the
+unit's own backup through the seed. Where Nightbase differs on purpose: the 12 V outputs
+are driven low (off) at power-on, and the hub lines are kept apart from the ports.
+OpenAstro does not endorse Nightbase. "ToupTek", "StellaVita" and "AstroStation" are
+ToupTek's names, used only to say which hardware the box is for; Nightbase is not
+affiliated with or endorsed by ToupTek.
+
 ## Raspberry Pi OS
 
 The `rpi` flavour's images are Raspberry Pi OS Lite (arm64, Debian 13), pinned

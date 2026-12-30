@@ -42,6 +42,7 @@ The forbidden-files check (`build/check-forbidden.py`) is common too.
 |---|---|---|
 | `rockchip` | `asiair-plus-rk3568` | README, `docs/building.md` |
 | `rpi` | `asiair-plus-cm4` | `docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md` |
+| `rpi` | `touptek-stellavita-cm4` (not verified on hardware) | `docs/flavour-rpi.md`, `docs/box-touptek-stellavita-cm4.md`, `docs/stellavita-first-capture.md` |
 | `rpi` | `raspberry-pi` (Pi 4 / Pi 5) | `docs/flavour-rpi.md`, `docs/box-raspberry-pi.md` |
 
 ## Release names

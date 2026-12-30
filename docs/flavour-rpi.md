@@ -5,7 +5,7 @@ an ASIAIR Plus unit is marked unverified.
 
 One whole-disk image per box, built on Raspberry Pi OS Lite (Debian 13 "trixie",
 arm64): Raspberry Pi's own kernel, firmware, bootloader files and package
-archive, unchanged. Boxes: `asiair-plus-cm4` (`docs/box-asiair-plus-cm4.md`) and
+archive, unchanged. Boxes: `asiair-plus-cm4` (`docs/box-asiair-plus-cm4.md`), `touptek-stellavita-cm4` (`docs/box-touptek-stellavita-cm4.md`, not verified on hardware) and
 `raspberry-pi` (`docs/box-raspberry-pi.md`). They share the root file system
 recipe and the packages; only `box.json`, the `config.txt` lines and, for the
 ASIAIR Plus, one device-tree overlay differ.

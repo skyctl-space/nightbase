@@ -24,13 +24,13 @@ under each flavour the **boxes** (the hardware it is built for):
 | Flavour | Base | Boxes |
 |---|---|---|
 | `rockchip` (`flavours/rockchip/`) | our own Debian 13 build (pinned snapshot), a kernel written to the box's `boot` partition, partition images for the vendor's download mode | `asiair-plus-rk3568`: ZWO ASIAIR Plus (RK3568), flashing only, no case opening |
-| `rpi` (`flavours/rpi/`) | Raspberry Pi OS Lite arm64 (Debian 13), Raspberry Pi's kernel and firmware, one whole-disk image | `asiair-plus-cm4`: ZWO ASIAIR Plus (Raspberry Pi CM4), the case opened once to short the nRPIBOOT pads; `raspberry-pi`: a plain Pi 4 / Pi 5 on an SD card or USB drive |
+| `rpi` (`flavours/rpi/`) | Raspberry Pi OS Lite arm64 (Debian 13), Raspberry Pi's kernel and firmware, one whole-disk image | `asiair-plus-cm4`: ZWO ASIAIR Plus (Raspberry Pi CM4), the case opened once to short the nRPIBOOT pads; `touptek-stellavita-cm4`: ToupTek StellaVita, original model (Raspberry Pi CM4), the same procedure, **not verified on hardware**; `raspberry-pi`: a plain Pi 4 / Pi 5 on an SD card or USB drive |
 
 What both flavours share is built into Nightbase's own packages
 (`packages/nightbase/`: the 12 V power layer and `power.toml`, the first-boot
 seed, the hotspot, the data-partition rules, the schema; and one
 `nightbase-box-<box>` package per box with its `box.json`), so a layer sees the
-same paths and commands on every flavour. See `docs/flavours.md`, `docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md`, `docs/box-raspberry-pi.md`.
+same paths and commands on every flavour. See `docs/flavours.md`, `docs/flavour-rpi.md`, `docs/box-asiair-plus-cm4.md`, `docs/box-touptek-stellavita-cm4.md`, `docs/box-raspberry-pi.md`.
 
 ## Credits
 
@@ -47,7 +47,10 @@ is well worth watching. Nightbase reads those projects' documentation as a
 source of hardware facts and reimplements what it needs; it copies none of
 their code or files into any image or MIT file. Nightbase is an independent
 project: OpenAstro and Joey Troy do not endorse it and are not responsible for
-it. If you want a working system on your ASIAIR Plus today, use theirs.
+it. The ToupTek StellaVita (original model) box uses facts from
+[open-astro/araos-touptek-stellavita-cm4](https://github.com/open-astro/araos-touptek-stellavita-cm4)
+(GPL-2.0) the same way, with nothing copied. If you want a working
+system on your ASIAIR Plus or StellaVita today, use theirs.
 
 ## What the base gives you
 

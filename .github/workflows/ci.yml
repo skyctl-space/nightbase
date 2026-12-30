@@ -46,6 +46,7 @@ jobs:
         include:
           - {flavour: rockchip, box: asiair-plus-rk3568, script: build-rootfs.sh}
           - {flavour: rpi, box: asiair-plus-cm4, script: build-image.sh}
+          - {flavour: rpi, box: touptek-stellavita-cm4, script: build-image.sh}
           - {flavour: rpi, box: raspberry-pi, script: build-image.sh}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Nightbase overlay for the ToupTek StellaVita (original model, Raspberry Pi CM4).
+ *
+ * The four 12 V outputs (GPIO 18, 10, 17, 4 per open-astro's hardware notes,
+ * which of dc1..dc4 is which socket is unknown) become one software PWM chip
+ * each, with the kernel's own pwm-gpio driver, so that /sys/class/pwm has a
+ * channel per port and the base's power layer finds each one by its node
+ * name (/pwm-dc1 ... /pwm-dc4). Every line starts low: the port is OFF until
+ * user space (nightbase-power.service, power.toml) says otherwise.
+ *
+ * GPIO 9 and 11 (the USB hub's power) are NOT in this file: config.txt holds
+ * them high and nothing else may touch them. GPIO 12 (the buzzer) is not here
+ * either: it stays a plain GPIO for nightbase-beep.
+ *
+ * Written for Nightbase from the kernel's pwm-gpio binding; it contains nothing
+ * taken from open-astro's repository. NOT run on a real unit.
+ *
+ * Build: dtc -@ -I dts -O dtb -o nightbase-touptek-stellavita.dtbo nightbase-touptek-stellavita.dts
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	/* the pins: plain outputs, pulled down */
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			nightbase_dc_pins: nightbase_dc_pins {
+				brcm,pins = <18 10 17 4>;
+				brcm,function = <1>;	/* output */
+				brcm,pull = <1>;	/* down */
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			pwm-dc1 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&nightbase_dc_pins>;
+				gpios = <&gpio 18 0>;
+			};
+			pwm-dc2 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 10 0>;
+			};
+			pwm-dc3 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 17 0>;
+			};
+			pwm-dc4 {
+				compatible = "pwm-gpio";
+				#pwm-cells = <3>;
+				gpios = <&gpio 4 0>;
+			};
+		};
+	};
+};
