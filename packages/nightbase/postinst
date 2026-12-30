@@ -17,6 +17,6 @@ if [ "$1" = configure ]; then
     udevadm control --reload >/dev/null 2>&1 || true
     passwd --lock root >/dev/null 2>&1 || true
     systemctl enable nightbase-rootowner.service nightbase-seed-firmware.service nightbase-usb-reprobe.service nightbase-initramfs-firmware.service nightbase-seed.service nightbase-power.service nightbase-data.service \
-        nightbase-hotspot.service nightbase-ssh-hostkeys.service nightbase-ssh-recovery.service nightbase-radio.service nightbase-radio-late.service nightbase-beep-ready.service >/dev/null 2>&1 || true
+        nightbase-hotspot.service nightbase-ssh-hostkeys.service nightbase-ssh-recovery.service nightbase-radio.service nightbase-radio-late.service nightbase-beep-ready.service nightbase-box-boot.service >/dev/null 2>&1 || true
 fi
 exit 0

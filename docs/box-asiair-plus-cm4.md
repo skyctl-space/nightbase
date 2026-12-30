@@ -81,7 +81,9 @@ switch it:
   `dtparam=ant1` or `dtparam=ant2` to `/boot/firmware/nightbase-user.txt`
   (applied at the **next boot**). The seed **rewrites the whole file**, so
   there is never both `ant1` and `ant2` in it; or
-- by writing that file on the boot partition from a computer (one antenna line).
+- by writing that file on the boot partition from a computer (one antenna line); or
+- on the running box, by `nightbase-box antenna-internal` / `antenna-external` (`docs/box-command.md`), which rewrites only that line;
+  the choice the running system started with is in `/run/nightbase/boot-config.json`.
 
 ## The stock system, as read from the owner's backup (2026-12-28)
 
