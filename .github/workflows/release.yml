@@ -70,9 +70,17 @@ jobs:
           mkdir -p ~/.cache/nightbase
           NIGHTBASE_CACHE_DIR=$HOME/.cache/nightbase NIGHTBASE_COMMIT=$GITHUB_SHA \
             flavours/rpi/build/build-image.sh "${{ matrix.box }}" out
+      - name: Sign the manifest (skipped with a warning while the secret is not set)
+        # The manifest as it will sit in the tar (the final one, after the image build) is written to signing/,
+        # signed there, and release.py puts manifest.json.sig into the tar next to manifest.json.
+        env:
+          IMAGER_MANIFEST_SIGNING_KEY: ${{ secrets.IMAGER_MANIFEST_SIGNING_KEY }}
+        run: |
+          python3 build/release.py shipped-manifest out signing
+          bash build/sign-manifest.sh signing
       - name: Make the release bundle (a .tar with manifest.json and the image) and read it back
         run: |
-          python3 build/release.py bundle out bundle
+          python3 build/release.py bundle out bundle --signed-dir signing
           python3 build/release.py verify bundle
           ls -l bundle
           df -h /
