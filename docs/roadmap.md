@@ -1,7 +1,12 @@
 # Roadmap
 
-Nightbase has **never been booted on hardware**. This page says what exists,
-what is next and what nobody has checked.
+The `rpi` flavour's ASIAIR Plus (CM4) image has booted on a real unit (from
+v0.1.0-beta.2, 2026-12-29: USB 3, the data partition, the SD slot, the buzzer
+and Bluetooth scan were seen; see the 1.0 issues for what is still open). The
+Raspberry Pi box and the RK3568 flavour have **never been booted on hardware**.
+This page says what exists, what is next and what nobody has checked. Latest
+release: v0.1.0-beta.4 (2026-12-30), whose antenna verbs (`nightbase-box`) are
+not yet run on hardware.
 
 ## Stage 1 (this repository today)
 
@@ -23,7 +28,8 @@ what is next and what nobody has checked.
   whole-disk GPT image per box (`asiair-plus-cm4`, `raspberry-pi`), the image
   bundle manifest, the Renesas USB 3 firmware and the antenna through the
   seed, the data partition growing to the end of the disk, built natively on
-  arm64 in CI (`docs/flavour-rpi.md`). **Never booted.**
+  arm64 in CI (`docs/flavour-rpi.md`). Booted on a real CM4 unit; **never
+  booted on a plain Raspberry Pi.**
 
 ## Next
 
