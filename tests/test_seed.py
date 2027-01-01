@@ -256,6 +256,8 @@ class SeedTests(unittest.TestCase):
             settings(hotspot={"ssid": "x" * 33, "psk": "long enough", "country": "ES"}),
             settings(hotspot={"ssid": "x", "psk": "long enough", "country": "ES", "band": "6ghz"}),
             settings(data={"format": "yes"}),
+            settings(wifi={"country": "cr"}),
+            settings(wifi={"country": "CR", "x": 1}),
             settings(extra=1),
             settings(format=2),
         ]
@@ -264,6 +266,30 @@ class SeedTests(unittest.TestCase):
                 seed.validate_settings(s, self.box)
         minimal = {"format": 1, "box": "asiair-plus-rk3568"}
         self.assertEqual(seed.validate_settings(minimal, self.box), minimal)
+
+    def apply_country(self, **over):
+        s = {"format": 1, "box": "asiair-plus-rk3568"}
+        s.update(over)
+        self.write_partition(seed.make(self.box, s, None))
+        self.assertEqual(seed.apply(Recorder(), self.box), 0)
+
+    def test_wifi_country_is_written_without_a_hotspot(self):
+        self.apply_country(wifi={"country": "CR"})
+        self.assertEqual(self.root.read(seed.COUNTRY_FILE), "CR\n")
+        self.assertFalse(self.root.exists(seed.HOTSPOT_PROFILE))
+
+    def test_wifi_country_wins_over_the_hotspots_and_the_hotspot_may_omit_its_own(self):
+        hs = {"ssid": "Test Scope", "psk": "correct horse", "country": "ES"}
+        self.apply_country(wifi={"country": "CR"}, hotspot=hs)
+        self.assertEqual(self.root.read(seed.COUNTRY_FILE), "CR\n")
+        del hs["country"]
+        seed.validate_settings({"format": 1, "box": "asiair-plus-rk3568", "wifi": {"country": "CR"}, "hotspot": hs}, self.box)
+        with self.assertRaises(seed.SeedError):
+            seed.validate_settings({"format": 1, "box": "asiair-plus-rk3568", "hotspot": hs}, self.box)
+
+    def test_an_old_seed_with_only_the_hotspot_country_still_works(self):
+        self.apply_country(hotspot={"ssid": "x", "psk": "long enough", "country": "ES"})
+        self.assertEqual(self.root.read(seed.COUNTRY_FILE), "ES\n")
 
     def test_a_minimal_seed_leaves_login_locked_and_no_hotspot(self):
         self.write_partition(seed.make(self.box, {"format": 1, "box": "asiair-plus-rk3568"}, None))
