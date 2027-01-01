@@ -158,3 +158,8 @@ with `error`, `applied`, or `applied-with-errors` with `failed`).
   **every boot while the file is there**. It unlocks `astro` for key login only
   (the password field becomes `*`, no password is ever set). See
   `docs/network.md` (Login).
+
+## What the manifest says the seed reader understands
+
+`manifest.json` has `seed.features`, a list of strings. `wifi_country`: the image reads the top-level `wifi.country`. An image whose manifest has no such
+list (Nightbase beta.5 and older) refuses a seed with a `wifi` key, so SkyCtl Imager then sends the country in `hotspot.country` only (when there is a hotspot).
