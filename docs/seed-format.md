@@ -98,6 +98,7 @@ Only regular files; anything else, or any other name, refuses the whole seed.
     "password_hash": "$y$...",
     "authorized_keys": ["ssh-ed25519 AAAA... me@laptop"]
   },
+  "wifi": {"country": "ES"},
   "hotspot": {"ssid": "...", "psk": "...", "country": "ES", "band": "a", "channel": 36},
   "data": {"format": true}
 }
@@ -111,7 +112,8 @@ Only regular files; anything else, or any other name, refuses the whole seed.
 | `timezone` | a zone name | `/etc/localtime`; default UTC |
 | `login.password_hash` | a crypt(3) hash (`$y$` yescrypt or `$6$` SHA-512). **A plain password is refused.** | password of the user `astro` (console, SSH, sudo) |
 | `login.authorized_keys` | OpenSSH public key lines | `~astro/.ssh/authorized_keys` |
-| `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters, `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
+| `wifi` | `country` ISO 3166 two letters | `/etc/nightbase/network.d/country`: the regulatory country. Without one the Wi-Fi radio stays soft-blocked (`nightbase/radio.py`), so set it whenever Wi-Fi is used, hotspot or not. Wins over `hotspot.country` |
+| `hotspot` | `ssid` 1 to 32 bytes, `psk` 8 to 63 printable ASCII, `country` ISO 3166 two letters (needed only when there is no `wifi.country`; older seeds carry it here), `band` `a` or `bg`, `channel` | the hotspot profile (`docs/network.md`) |
 | `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot**; the file is rewritten whole, so it holds one antenna line; without a `boot` setting it holds the box's default (the CM4 box: `dtparam=ant2`, external, as stock) |
 | `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
 

@@ -122,7 +122,7 @@ def unpack_members(payload, box):
 def validate_settings(s, box):
     if not isinstance(s, dict):
         raise SeedError("settings.json must be an object")
-    known = {"format", "box", "hostname", "timezone", "login", "hotspot", "data", "boot"}
+    known = {"format", "box", "hostname", "timezone", "login", "wifi", "hotspot", "data", "boot"}
     extra = set(s) - known
     if extra:
         raise SeedError("unknown settings: %s" % ", ".join(sorted(extra)))
@@ -142,6 +142,12 @@ def validate_settings(s, box):
     keys = login.get("authorized_keys", [])
     if not isinstance(keys, list) or len(keys) > 32 or not all(isinstance(k, str) and KEY_RE.match(k) for k in keys):
         raise SeedError("login.authorized_keys: a list of OpenSSH public key lines")
+    wifi = s.get("wifi")
+    if wifi is not None:
+        if not isinstance(wifi, dict) or set(wifi) - {"country"}:
+            raise SeedError("wifi: only country")
+        if not (isinstance(wifi.get("country"), str) and COUNTRY_RE.match(wifi["country"])):
+            raise SeedError("wifi.country: two capital letters (ISO 3166), needed for the radio's legal channels")
     hs = s.get("hotspot")
     if hs is not None:
         if not isinstance(hs, dict) or set(hs) - {"ssid", "psk", "country", "band", "channel"}:
@@ -151,7 +157,9 @@ def validate_settings(s, box):
             raise SeedError("hotspot.ssid: 1 to 32 bytes, no control characters or backslash")
         if not (isinstance(psk, str) and 8 <= len(psk) <= 63 and all(0x20 <= ord(c) < 0x7F for c in psk) and "\\" not in psk):
             raise SeedError("hotspot.psk: 8 to 63 printable ASCII characters, no backslash")
-        if not (isinstance(hs.get("country"), str) and COUNTRY_RE.match(hs["country"])):
+        if "country" not in hs and wifi is not None:
+            pass  # the top-level wifi.country is the one to use
+        elif not (isinstance(hs.get("country"), str) and COUNTRY_RE.match(hs["country"])):
             raise SeedError("hotspot.country: two capital letters (ISO 3166), needed for the radio's legal channels")
         bands = box.get("radio", {}).get("hotspot_bands", ["bg"])
         if hs.get("band", bands[0]) not in bands:
@@ -290,7 +298,12 @@ def apply_settings(s, box, runner, failed=None):
 
     def hotspot():
         write_atomic(path_of(HOTSPOT_PROFILE), render_hotspot(s["hotspot"], box), 0o600)
-        write_atomic(path_of(COUNTRY_FILE), s["hotspot"]["country"] + "\n")
+
+    def wifi_country():
+        # wifi.country wins; hotspot.country is what older seeds carry.
+        code = s.get("wifi", {}).get("country") or s.get("hotspot", {}).get("country")
+        if code:
+            write_atomic(path_of(COUNTRY_FILE), code + "\n")
 
     def boot_config():
         cfg = box["boot_config"]
@@ -315,6 +328,8 @@ def apply_settings(s, box, runner, failed=None):
         step("authorized_keys", authorized_keys)
     if "hotspot" in s:
         step("hotspot", hotspot)
+    if "wifi" in s or "country" in s.get("hotspot", {}):
+        step("wifi country", wifi_country)
     if s.get("boot"):
         step("boot-config (next boot)", boot_config)
     if s.get("data", {}).get("format"):
