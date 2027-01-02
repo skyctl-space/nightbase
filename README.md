@@ -2,11 +2,15 @@
 
 A base Linux for astronomy boxes, based on Debian.
 
-> **Status: in development. Nightbase has never been booted on any hardware.**
-> There is no image to download and none is published. Nothing here has been
-> run on a real box: every statement about a box's hardware below comes from
-> other people's notes and is unverified by this project. Do not try to put
-> this on a box you rely on.
+> **Status: beta (v0.1.0-beta.7).** Releases with whole-disk images are published (see
+> [Releases](https://github.com/skyctl-space/nightbase/releases)). The `rpi` flavour's
+> ASIAIR Plus (CM4) image has booted on a real unit, written with SkyCtl Imager (from
+> v0.1.0-beta.2): USB 3, the data partition, the SD slot, the buzzer and a Bluetooth scan
+> were seen. **Nothing else has been booted**: a plain Raspberry Pi, the `rockchip` flavour
+> and the other boxes are unverified, and what is still open on the CM4 is in the
+> `hardware-verification` [issues](https://github.com/skyctl-space/nightbase/issues).
+> Every statement about a box's hardware below that is not confirmed there comes from other
+> people's notes and is unverified by this project. Do not put this on a box you rely on.
 
 Nightbase is a plain Debian 13 ("trixie") system for small astronomy computers
 such as the ZWO ASIAIR Plus. It runs no astronomy application of its own. It
@@ -56,7 +60,7 @@ system on your ASIAIR Plus or StellaVita today, use theirs.
 
 | Piece | Where | Status |
 |---|---|---|
-| Debian 13 root file system from a pinned `snapshot.debian.org` date, with Armbian's mainline kernel package pinned by SHA-256; as a tarball and as an ext4 image for the box's root partition | `build/`, `flavours/<flavour>/boxes/<box>/pins.env`, `docs/building.md` | builds in CI on arm64; two local builds gave identical results; **never booted** |
+| Debian 13 root file system from a pinned `snapshot.debian.org` date, with Armbian's mainline kernel package pinned by SHA-256; as a tarball and as an ext4 image for the box's root partition | `build/`, `flavours/<flavour>/boxes/<box>/pins.env`, `docs/building.md` | builds in CI on arm64; two local builds gave identical results; **never booted on the rockchip flavour; the `rpi` flavour's CM4 image has** |
 | A box description for programs: ports, LEDs, buzzer, button, radio, partitions | `/usr/share/nightbase/box.json`, schema in `schema/box.schema.json` | the hardware facts are unverified |
 | A "ready" beep on boxes with a buzzer on a plain GPIO line (the ASIAIR Plus CM4): `nightbase-beep ready\|error\|test`, once per boot by `nightbase-beep-ready.service`; **off with `echo false \| sudo tee /etc/nightbase/buzzer.enabled`** | `docs/buzzer.md` | tested against a fake line only; **the buzzer pin and type are unverified** |
 | 12 V power ports: links `/run/nightbase/power/dc1..dc4`, group `power`, the `nightbase-power` command, a boot-state service reading `/etc/nightbase/power/power.toml` (writable by group `power`) | `docs/power.md` | **all ports off by default**; tested against a fake sysfs only |
@@ -72,7 +76,7 @@ Not there yet: the device tree and the boot image for the box's `boot`
 partition (so nothing built here can boot a box yet), the image bundle and
 layer tool, Bluetooth bring-up details, LEDs, buzzer and button services, and
 the installer (SkyCtl Imager, a separate project). See `docs/roadmap.md`. The `rpi` flavour does
-have a boot image (the whole disk, built in CI) but has never been booted either.
+have a boot image (the whole disk, built in CI); it has booted on an ASIAIR Plus (CM4), not yet on a plain Raspberry Pi.
 
 ## Never in this repository or its images
 

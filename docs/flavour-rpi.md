@@ -1,7 +1,8 @@
 # The Raspberry Pi flavour
 
-**Never booted on any hardware.** Everything here that depends on a real Pi or
-an ASIAIR Plus unit is marked unverified.
+**Booted on an ASIAIR Plus (CM4) from v0.1.0-beta.2; never on a plain Raspberry Pi.**
+Everything here that depends on a real Pi or an ASIAIR Plus unit and is not checked
+in the `hardware-verification` issues is marked unverified.
 
 One whole-disk image per box, built on Raspberry Pi OS Lite (Debian 13 "trixie",
 arm64): Raspberry Pi's own kernel, firmware, bootloader files and package
