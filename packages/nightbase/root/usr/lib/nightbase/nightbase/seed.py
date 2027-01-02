@@ -25,6 +25,7 @@ import struct
 import sys
 import tarfile
 import time
+import uuid
 
 from nightbase.common import ETC_DIR, LOGIN_USER, STATE_DIR, Runner, load_box, log, path_of, write_atomic
 
@@ -38,6 +39,9 @@ _HEADER = struct.Struct("<16sII Q 32s")  # magic, version, flags, payload length
 STATE_FILE = STATE_DIR + "/seed.json"
 DATA_REQUEST = STATE_DIR + "/data-format-requested"
 HOTSPOT_PROFILE = "/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection"
+WIFI_PROFILE_DIR = "/etc/NetworkManager/system-connections"
+WIFI_PROFILE_PREFIX = "nightbase-wifi-"  # nightbase-wifi-1.nmconnection, ...
+MAX_WIFI_NETWORKS = 4
 COUNTRY_FILE = ETC_DIR + "/network.d/country"
 WAIT_FOR_DEVICE_S = 10.0
 
@@ -53,6 +57,7 @@ HASH_RE = re.compile(r"^\$(y|gy|7|2b|6|5)\$[A-Za-z0-9./$=,+-]{8,200}$")
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
 KEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]{16,4096}( [^\n\r]{0,200})?$")
+HEX64_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
 TZ_RE = re.compile(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$")
 
 
@@ -144,10 +149,12 @@ def validate_settings(s, box):
         raise SeedError("login.authorized_keys: a list of OpenSSH public key lines")
     wifi = s.get("wifi")
     if wifi is not None:
-        if not isinstance(wifi, dict) or set(wifi) - {"country"}:
-            raise SeedError("wifi: only country")
+        if not isinstance(wifi, dict) or set(wifi) - {"country", "networks"}:
+            raise SeedError("wifi: only country and networks")
         if not (isinstance(wifi.get("country"), str) and COUNTRY_RE.match(wifi["country"])):
             raise SeedError("wifi.country: two capital letters (ISO 3166), needed for the radio's legal channels")
+        if "networks" in wifi:
+            validate_networks(wifi["networks"])
     hs = s.get("hotspot")
     if hs is not None:
         if not isinstance(hs, dict) or set(hs) - {"ssid", "psk", "country", "band", "channel"}:
@@ -178,6 +185,30 @@ def validate_settings(s, box):
     if not isinstance(data, dict) or set(data) - {"format"} or not isinstance(data.get("format", False), bool):
         raise SeedError("data: only {\"format\": true|false}")
     return s
+
+
+def validate_networks(nets):
+    """wifi.networks: home networks to join, WPA2/WPA3-PSK only. Errors never quote a key."""
+    if not isinstance(nets, list) or not 1 <= len(nets) <= MAX_WIFI_NETWORKS:
+        raise SeedError("wifi.networks: a list of 1 to %d networks" % MAX_WIFI_NETWORKS)
+    seen = set()
+    for i, net in enumerate(nets, 1):
+        where = "wifi.networks[%d]" % i
+        if not isinstance(net, dict) or set(net) - {"ssid", "psk"}:
+            raise SeedError("%s: only ssid and psk" % where)
+        ssid, psk = net.get("ssid"), net.get("psk")
+        if not (isinstance(ssid, str) and 1 <= len(ssid.encode("utf-8")) <= 32 and _keyfile_safe(ssid)):
+            raise SeedError("%s.ssid: 1 to 32 bytes, no control characters, backslash or surrounding spaces" % where)
+        if ";" in ssid and re.match(r"^[0-9;]+$", ssid):
+            raise SeedError("%s.ssid: digits and ';' only would be read as a byte list" % where)
+        if ssid in seen:
+            raise SeedError("%s.ssid: listed twice" % where)
+        seen.add(ssid)
+        ok = isinstance(psk, str) and (
+            (8 <= len(psk) <= 63 and all(0x20 <= ord(c) < 0x7F for c in psk) and "\\" not in psk) or HEX64_RE.match(psk)
+        )
+        if not ok:
+            raise SeedError("%s.psk: 8 to 63 printable ASCII characters (no backslash) or 64 hex digits; open networks are not supported" % where)
 
 
 def _keyfile_safe(text):
@@ -221,6 +252,37 @@ def render_hotspot(hs, box):
         "",
         "[ipv6]",
         "method=disabled",
+        "",
+    ])
+
+
+def render_wifi_network(net, index, box):
+    """A NetworkManager profile for a home network: autoconnect, earlier in the list first."""
+    iface = box["radio"]["wifi_interface"]
+    name = "%s%d" % (WIFI_PROFILE_PREFIX, index)
+    return "\n".join([
+        "# Nightbase home Wi-Fi network, written once by the first-boot seed.",
+        "[connection]",
+        "id=%s" % name,
+        "uuid=%s" % uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/skyctl-space/nightbase/" + name),
+        "type=wifi",
+        "interface-name=%s" % iface,
+        "autoconnect=true",
+        "autoconnect-priority=%d" % (100 - index),
+        "",
+        "[wifi]",
+        "mode=infrastructure",
+        "ssid=%s" % net["ssid"],
+        "",
+        "[wifi-security]",
+        "key-mgmt=wpa-psk",
+        "psk=%s" % net["psk"],
+        "",
+        "[ipv4]",
+        "method=auto",
+        "",
+        "[ipv6]",
+        "method=auto",
         "",
     ])
 
@@ -299,6 +361,10 @@ def apply_settings(s, box, runner, failed=None):
     def hotspot():
         write_atomic(path_of(HOTSPOT_PROFILE), render_hotspot(s["hotspot"], box), 0o600)
 
+    def wifi_networks():
+        for i, net in enumerate(s["wifi"]["networks"], 1):
+            write_atomic(path_of("%s/%s%d.nmconnection" % (WIFI_PROFILE_DIR, WIFI_PROFILE_PREFIX, i)), render_wifi_network(net, i, box), 0o600)
+
     def wifi_country():
         # wifi.country wins; hotspot.country is what older seeds carry.
         code = s.get("wifi", {}).get("country") or s.get("hotspot", {}).get("country")
@@ -330,6 +396,8 @@ def apply_settings(s, box, runner, failed=None):
         step("hotspot", hotspot)
     if "wifi" in s or "country" in s.get("hotspot", {}):
         step("wifi country", wifi_country)
+    if s.get("wifi", {}).get("networks"):
+        step("wifi networks", wifi_networks)
     if s.get("boot"):
         step("boot-config (next boot)", boot_config)
     if s.get("data", {}).get("format"):

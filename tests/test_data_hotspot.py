@@ -143,6 +143,38 @@ class HotspotTests(unittest.TestCase):
         self.assertEqual(rec.execs, [])
         self.assertEqual([c for c in rec.calls if c[0] not in ("rfkill", "iw", "nmcli")], [])
 
+    def test_a_connected_home_network_keeps_the_radio_and_no_hotspot_starts(self):
+        self.root.write(seed.HOTSPOT_PROFILE, "x")
+        self.root.write(seed.WIFI_PROFILE_DIR + "/nightbase-wifi-1.nmconnection", "x")
+        rec = Recorder({("nmcli", "-t", "-f", "DEVICE,STATE", "device"): (0, "eth0:connected\nwlan0:connected\n")})
+        self.assertEqual(hotspot.run(rec, self.root.box), 0)
+        self.assertEqual(rec.ran("nmcli", "connection"), [])
+        self.assertEqual(rec.execs, [])
+
+    def test_no_home_network_in_range_falls_back_to_the_hotspot(self):
+        self.root.write(seed.HOTSPOT_PROFILE, "x")
+        self.root.write(seed.WIFI_PROFILE_DIR + "/nightbase-wifi-1.nmconnection", "x")
+        old = hotspot.HOME_WAIT_S
+        hotspot.HOME_WAIT_S = 0
+        try:
+            rec = Recorder({("nmcli", "-t", "-f", "DEVICE,STATE", "device"): (0, "eth0:connected\nwlan0:disconnected\n")})
+            hotspot.run(rec, self.root.box)
+        finally:
+            hotspot.HOME_WAIT_S = old
+        self.assertEqual(rec.ran("nmcli", "connection"), [["nmcli", "connection", "up", "nightbase-hotspot"]])
+        self.assertEqual(len(rec.execs), 1)
+
+    def test_the_wait_polls_until_the_home_network_joins(self):
+        answers = iter(["wlan0:disconnected\n", "wlan0:connecting\n", "wlan0:connected\n"])
+
+        class Slow(Recorder):
+            def run(self, argv, input=None, check=True):
+                return 0, next(answers)
+
+        naps = []
+        self.assertTrue(hotspot.wait_for_home(Slow(), "wlan0", 45, sleep=naps.append))
+        self.assertEqual(len(naps), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

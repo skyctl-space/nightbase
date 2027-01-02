@@ -6,7 +6,9 @@ to it keeps its mobile data for the internet.
 
 A layer that brings its own Wi-Fi manager turns it off with
 /etc/nightbase/network.d/hotspot.enabled containing "false", or by masking
-nightbase-hotspot.service. Without a seed there is no profile and so no
+nightbase-hotspot.service. With home Wi-Fi networks in the seed (wifi.networks, profiles nightbase-wifi-N) the home
+network is preferred: the service waits up to 45 s for the radio to join one and starts the
+hotspot only when none connected (one radio cannot do both). Without a seed there is no profile and so no
 hotspot: there is no default network name or password.
 
 Usage:
@@ -15,14 +17,17 @@ Usage:
   nightbase-hotspot status
 """
 
+import glob
 import os
 import sys
+import time
 
 from nightbase.common import ETC_DIR, RUN_DIR, Runner, load_box, log, path_of
-from nightbase.seed import COUNTRY_FILE, HOTSPOT_PROFILE
+from nightbase.seed import COUNTRY_FILE, HOTSPOT_PROFILE, WIFI_PROFILE_DIR, WIFI_PROFILE_PREFIX
 
 SWITCH = ETC_DIR + "/network.d/hotspot.enabled"
 PROFILE_ID = "nightbase-hotspot"
+HOME_WAIT_S = 45.0  # how long a home network has to connect before the hotspot takes the radio
 
 
 def enabled():
@@ -36,6 +41,29 @@ def enabled():
 
 def configured():
     return os.path.exists(path_of(HOTSPOT_PROFILE))
+
+
+def home_networks():
+    """Home Wi-Fi profiles the seed wrote (wifi.networks)."""
+    return sorted(glob.glob(path_of("%s/%s*.nmconnection" % (WIFI_PROFILE_DIR, WIFI_PROFILE_PREFIX))))
+
+
+def home_connected(runner, iface):
+    code, out = runner.run(["nmcli", "-t", "-f", "DEVICE,STATE", "device"], check=False)
+    return code == 0 and any(line.strip() == "%s:connected" % iface for line in out.splitlines())
+
+
+def wait_for_home(runner, iface, seconds=None, sleep=time.sleep):
+    """True when the radio joined a home network within the time. The radio is one:
+    the hotspot would take the box off the home network, so the home network is preferred."""
+    left = HOME_WAIT_S if seconds is None else seconds
+    while True:
+        if home_connected(runner, iface):
+            return True
+        if left <= 0:
+            return False
+        sleep(3.0)
+        left -= 3.0
 
 
 def dnsmasq_argv(iface):
@@ -77,6 +105,9 @@ def run(runner=None, box=None):
         pass
     # Some systems (Raspberry Pi OS) keep Wi-Fi soft-blocked until a country is set.
     runner.run(["rfkill", "unblock", "wifi"], check=False)
+    if home_networks() and wait_for_home(runner, box["radio"]["wifi_interface"]):
+        log("joined a home Wi-Fi network; the hotspot is not started (it is the fallback when none is in range)")
+        return 0
     # The hotspot is independent of Ethernet: whatever fails here is logged and retried
     # by the service (Restart=on-failure); eth0, SSH and Avahi never wait for it.
     try:
