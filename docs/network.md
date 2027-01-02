@@ -22,8 +22,14 @@ seed hotspot, no hotspot.**
 **For a layer with its own Wi-Fi manager**: write `false` to
 `/etc/nightbase/network.d/hotspot.enabled` (or mask
 `nightbase-hotspot.service`), then take over the radio. The seed's values stay
-readable in the profile (root only) if the layer wants to keep the same name
-and password.
+readable in the profile (root only), and **the layer must carry them over**: a
+person who turned the hotspot on in the installer expects it at first boot, and
+with the switch off Nightbase never starts it, so the profile is the only record
+of that request. Adopt it once (read `ssid`, `psk`, `band` and `channel` as root,
+store them as the layer's own hotspot settings, switch the layer's hotspot on,
+delete `nightbase-hotspot` so there are never two) and never write the password
+to a log. SkyCtl's Wi-Fi helper does this at its first start (`skyctl-wifi-helper
+start`, when it has no hotspot of its own).
 
 Ethernet uses DHCP (a wired NetworkManager profile, `nightbase-ethernet`, is in
 the image). Avahi answers for `<hostname>.local`, and `libnss-mdns` (`mdns4_minimal` in
