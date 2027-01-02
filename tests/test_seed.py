@@ -258,6 +258,18 @@ class SeedTests(unittest.TestCase):
             settings(data={"format": "yes"}),
             settings(wifi={"country": "cr"}),
             settings(wifi={"country": "CR", "x": 1}),
+            settings(wifi={"country": "CR", "networks": []}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "short"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "Home"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "", "psk": "longenough"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "x" * 33, "psk": "longenough"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "a\\b", "psk": "longenough"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "1;2;3", "psk": "longenough"}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "z" * 64}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "longenough", "hidden": True}]}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "longenough"}] * 2}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "N%d" % i, "psk": "longenough"} for i in range(5)]}),
+            settings(wifi={"networks": [{"ssid": "Home", "psk": "longenough"}]}),
             settings(extra=1),
             settings(format=2),
         ]
@@ -290,6 +302,43 @@ class SeedTests(unittest.TestCase):
     def test_an_old_seed_with_only_the_hotspot_country_still_works(self):
         self.apply_country(hotspot={"ssid": "x", "psk": "long enough", "country": "ES"})
         self.assertEqual(self.root.read(seed.COUNTRY_FILE), "ES\n")
+
+    def test_home_networks_become_private_autoconnect_profiles(self):
+        nets = [{"ssid": "Home Net", "psk": "s3cret pass"}, {"ssid": "Cabin", "psk": "ab" * 32}]
+        self.apply_country(wifi={"country": "CR", "networks": nets})
+        for i, net in enumerate(nets, 1):
+            path = "%s/%s%d.nmconnection" % (seed.WIFI_PROFILE_DIR, seed.WIFI_PROFILE_PREFIX, i)
+            text = self.root.read(path)
+            self.assertIn("ssid=%s\n" % net["ssid"], text)
+            self.assertIn("psk=%s\n" % net["psk"], text)
+            self.assertIn("autoconnect=true", text)
+            self.assertIn("mode=infrastructure", text)
+            self.assertIn("autoconnect-priority=%d" % (100 - i), text)
+            self.assertEqual(stat.S_IMODE(os.stat(self.root.p(path)).st_mode), 0o600)
+        self.assertEqual(self.root.read(seed.COUNTRY_FILE), "CR\n")
+        self.assertFalse(self.root.exists(seed.HOTSPOT_PROFILE))
+
+    def test_home_networks_and_the_hotspot_live_side_by_side(self):
+        hs = {"ssid": "Test Scope", "psk": "correct horse"}
+        self.apply_country(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "longenough"}]}, hotspot=hs)
+        self.assertTrue(self.root.exists(seed.HOTSPOT_PROFILE))
+        self.assertIn("autoconnect=false", self.root.read(seed.HOTSPOT_PROFILE))
+        self.assertTrue(self.root.exists(seed.WIFI_PROFILE_DIR + "/nightbase-wifi-1.nmconnection"))
+
+    def test_the_key_is_never_logged_or_in_the_state_file(self):
+        import contextlib
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(err):
+            self.apply_country(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "topsecretkey"}]})
+            with self.assertRaises(seed.SeedError) as cm:
+                seed.validate_settings(settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "topsecretkey\\"}]}), self.box)
+        self.assertNotIn("topsecretkey", err.getvalue())
+        self.assertNotIn("topsecretkey", str(cm.exception))
+        self.assertNotIn("topsecretkey", self.root.read(seed.STATE_FILE))
+
+    def test_the_partition_is_wiped_after_the_first_boot_with_a_key_in_it(self):
+        self.apply_country(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "topsecretkey"}]})
+        self.assertNotIn(b"topsecretkey", self.partition())
 
     def test_a_minimal_seed_leaves_login_locked_and_no_hotspot(self):
         self.write_partition(seed.make(self.box, {"format": 1, "box": "asiair-plus-rk3568"}, None))

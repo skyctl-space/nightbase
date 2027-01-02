@@ -109,8 +109,8 @@ def main(argv=None):
             "size_bytes": seed["size_bytes"],
             "format": "docs/seed-format.md",
             # What this image's seed reader understands beyond the first format, so SkyCtl Imager sends only what it can read
-            # (an image without "wifi_country" refuses a seed with a top-level `wifi` key).
-            "features": ["wifi_country"],
+            # (an image without "wifi_country" refuses a seed with a top-level `wifi` key; one without "wifi_networks" refuses wifi.networks).
+            "features": ["wifi_country", "wifi_networks"],
             "firmware_from_backup": [f["seed_name"] for f in box.get("firmware", [])],
         },
         "files": [
