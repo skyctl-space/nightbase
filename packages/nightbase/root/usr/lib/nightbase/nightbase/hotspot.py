@@ -6,7 +6,7 @@ to it keeps its mobile data for the internet.
 
 A layer that brings its own Wi-Fi manager turns it off with
 /etc/nightbase/network.d/hotspot.enabled containing "false", or by masking
-nightbase-hotspot.service. With home Wi-Fi networks in the seed (wifi.networks, profiles nightbase-wifi-N) the home
+nightbase-hotspot.service. With a home Wi-Fi network in the seed (wifi.networks, one, profile nightbase-wifi-1) the home
 network is preferred: the service waits up to 45 s for the radio to join one and starts the
 hotspot only when none connected (one radio cannot do both). Without a seed there is no profile and so no
 hotspot: there is no default network name or password.
@@ -44,7 +44,7 @@ def configured():
 
 
 def home_networks():
-    """Home Wi-Fi profiles the seed wrote (wifi.networks)."""
+    """The home Wi-Fi profile the seed wrote (wifi.networks, one)."""
     return sorted(glob.glob(path_of("%s/%s*.nmconnection" % (WIFI_PROFILE_DIR, WIFI_PROFILE_PREFIX))))
 
 

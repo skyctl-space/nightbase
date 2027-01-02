@@ -41,7 +41,7 @@ DATA_REQUEST = STATE_DIR + "/data-format-requested"
 HOTSPOT_PROFILE = "/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection"
 WIFI_PROFILE_DIR = "/etc/NetworkManager/system-connections"
 WIFI_PROFILE_PREFIX = "nightbase-wifi-"  # nightbase-wifi-1.nmconnection, ...
-MAX_WIFI_NETWORKS = 4
+MAX_WIFI_NETWORKS = 1  # a box knows one home network plus its hotspot, never a list (owner's decision 2027-01-02)
 COUNTRY_FILE = ETC_DIR + "/network.d/country"
 WAIT_FOR_DEVICE_S = 10.0
 
@@ -188,9 +188,12 @@ def validate_settings(s, box):
 
 
 def validate_networks(nets):
-    """wifi.networks: home networks to join, WPA2/WPA3-PSK only. Errors never quote a key."""
-    if not isinstance(nets, list) or not 1 <= len(nets) <= MAX_WIFI_NETWORKS:
-        raise SeedError("wifi.networks: a list of 1 to %d networks" % MAX_WIFI_NETWORKS)
+    """wifi.networks: the ONE home network to join (a list, for old seeds' shape), WPA2/WPA3-PSK only. Errors never quote a key."""
+    if not isinstance(nets, list) or not nets:
+        raise SeedError("wifi.networks: a list with exactly one network")
+    if len(nets) > MAX_WIFI_NETWORKS:
+        raise SeedError("wifi.networks: %d networks given, but a box knows exactly one home network (plus its hotspot); "
+                        "the seed is refused rather than picking one" % len(nets))
     seen = set()
     for i, net in enumerate(nets, 1):
         where = "wifi.networks[%d]" % i
@@ -257,7 +260,7 @@ def render_hotspot(hs, box):
 
 
 def render_wifi_network(net, index, box):
-    """A NetworkManager profile for a home network: autoconnect, earlier in the list first."""
+    """A NetworkManager profile for the home network: autoconnect."""
     iface = box["radio"]["wifi_interface"]
     name = "%s%d" % (WIFI_PROFILE_PREFIX, index)
     return "\n".join([

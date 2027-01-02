@@ -268,6 +268,7 @@ class SeedTests(unittest.TestCase):
             settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "z" * 64}]}),
             settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "longenough", "hidden": True}]}),
             settings(wifi={"country": "CR", "networks": [{"ssid": "Home", "psk": "longenough"}] * 2}),
+            settings(wifi={"country": "CR", "networks": [{"ssid": "A", "psk": "longenough"}, {"ssid": "B", "psk": "longenough"}]}),
             settings(wifi={"country": "CR", "networks": [{"ssid": "N%d" % i, "psk": "longenough"} for i in range(5)]}),
             settings(wifi={"networks": [{"ssid": "Home", "psk": "longenough"}]}),
             settings(extra=1),
@@ -304,7 +305,7 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(self.root.read(seed.COUNTRY_FILE), "ES\n")
 
     def test_home_networks_become_private_autoconnect_profiles(self):
-        nets = [{"ssid": "Home Net", "psk": "s3cret pass"}, {"ssid": "Cabin", "psk": "ab" * 32}]
+        nets = [{"ssid": "Home Net", "psk": "s3cret pass"}]
         self.apply_country(wifi={"country": "CR", "networks": nets})
         for i, net in enumerate(nets, 1):
             path = "%s/%s%d.nmconnection" % (seed.WIFI_PROFILE_DIR, seed.WIFI_PROFILE_PREFIX, i)
@@ -317,6 +318,13 @@ class SeedTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(self.root.p(path)).st_mode), 0o600)
         self.assertEqual(self.root.read(seed.COUNTRY_FILE), "CR\n")
         self.assertFalse(self.root.exists(seed.HOTSPOT_PROFILE))
+
+    def test_more_than_one_home_network_is_refused_not_cut_to_one(self):
+        two = [{"ssid": "A", "psk": "longenough"}, {"ssid": "B", "psk": "longenough"}]
+        with self.assertRaises(seed.SeedError) as cm:
+            seed.validate_settings(settings(wifi={"country": "CR", "networks": two}), self.box)
+        self.assertIn("exactly one home network", str(cm.exception))
+        self.assertNotIn("longenough", str(cm.exception))
 
     def test_home_networks_and_the_hotspot_live_side_by_side(self):
         hs = {"ssid": "Test Scope", "psk": "correct horse"}
