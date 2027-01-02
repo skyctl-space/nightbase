@@ -14,6 +14,7 @@ release.
 | Removable drives | mounted at `/media/astro/<label>` (owner `astro`, group `plugdev`, group-writable on FAT/exFAT/NTFS); members of `plugdev` may unmount them with `systemd-umount` | `docs/removable-drives.md` |
 | Hotspot switch | `/etc/nightbase/network.d/hotspot.enabled` (`false` turns the base hotspot off), or mask `nightbase-hotspot.service` | `docs/network.md` |
 | Hotspot settings from the installer | `/etc/NetworkManager/system-connections/nightbase-hotspot.nmconnection` (root only), `/etc/nightbase/network.d/country` | `docs/network.md` |
+| Handing the hotspot over | a layer that writes `false` to the switch **must also take over the installer's request**: the profile `nightbase-hotspot` (ssid, psk, band, channel) is the only place it is kept. Adopt it once at first start (write your own profile from it, turn your hotspot on, delete `nightbase-hotspot` so there are never two), or the person's choice in the installer is lost. SkyCtl does this in its Wi-Fi helper | `docs/network.md` |
 | Login | user `astro`; SSH on | `docs/network.md` |
 | Locked out? | a file `ssh_authorized_keys` on the boot partition (`/boot/firmware/`) adds public keys for `astro` at the next boot, key login only | `docs/network.md` |
 | Names | `<hostname>.local` answers (Avahi) and other `.local` names resolve (`libnss-mdns`) | `docs/network.md` |
