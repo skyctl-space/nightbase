@@ -67,8 +67,8 @@ What happens to Wi-Fi:
 - **No seed hotspot and no seed home network: no hotspot and no Wi-Fi
   connection of any kind.** The radio is not joined to any network. (The CM4's
   radio may be soft-blocked until a country is set.)
-- **Home Wi-Fi from the seed** (`wifi.networks`, `docs/seed-format.md`): NetworkManager
-  profiles `nightbase-wifi-<n>` (root, 0600, autoconnect), which NetworkManager joins
+- **Home Wi-Fi from the seed** (`wifi.networks`, exactly one network, `docs/seed-format.md`): a NetworkManager
+  profile `nightbase-wifi-1` (root, 0600, autoconnect), written once at first boot and never again, which NetworkManager joins
   by itself, with the country applied first. The radio is one, so with a hotspot
   too the home network is preferred: `nightbase-hotspot.service` waits up to 45 s for
   a connection and starts the hotspot only if none came up (the fallback away from home).

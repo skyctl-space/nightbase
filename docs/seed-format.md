@@ -117,16 +117,17 @@ Only regular files; anything else, or any other name, refuses the whole seed.
 | `boot` | only on boxes whose `box.json` has `boot_config`; the ASIAIR Plus (CM4): `{"antenna": "internal"\|"external"}` | written as `dtparam=ant1` or `ant2` to `/boot/firmware/nightbase-user.txt`; **takes effect at the next boot**; the file is rewritten whole, so it holds one antenna line; without a `boot` setting it holds the box's default (the CM4 box: `dtparam=ant2`, external, as stock) |
 | `data.format` | boolean | ask the first boot to format the data partition (`docs/data-partition.md`). The installer sets it only after the person confirmed their pictures are copied off. |
 
-`wifi.networks` (1 to 4 entries, the installer offers one): the person's **home Wi-Fi**, so a new box joins it at
+`wifi.networks` (a list of **exactly one** entry; owner's decision 2027-01-02: a box knows one home network plus its hotspot, never a list, because a box with several known networks is unpredictable about where it attaches; the key stays a list so older seeds still parse, and **a seed with more than one entry is refused** with an error in the first-boot log, never silently cut to one): the person's **home Wi-Fi**, so a new box joins it at
 first boot with no Ethernet. Each entry is `{"ssid": ..., "psk": ...}`: `ssid` 1 to 32 bytes (no control
 characters, backslash, or leading or trailing spaces; not digits and `;` only, which NetworkManager reads as
 a byte list), `psk` 8 to 63 printable ASCII characters (no backslash) or 64 hex digits. WPA2/WPA3 personal
 only: no open networks, no hidden networks, no enterprise. It needs `wifi.country` (without it the radio stays
-blocked), and two entries may not share an ssid. Each becomes a NetworkManager profile
-`/etc/NetworkManager/system-connections/nightbase-wifi-<n>.nmconnection` (root, mode 0600, `autoconnect=true`,
-DHCP; an earlier entry has the higher `autoconnect-priority`). The key is never logged and never goes into
+blocked). It becomes a NetworkManager profile
+`/etc/NetworkManager/system-connections/nightbase-wifi-1.nmconnection` (root, mode 0600, `autoconnect=true`,
+DHCP). The key is never logged and never goes into
 `seed.json`; the partition is zeroed after the first boot like the rest of the seed. The profiles are ordinary
-NetworkManager connections: `nmcli connection delete nightbase-wifi-1` forgets one.
+NetworkManager connections: `nmcli connection delete nightbase-wifi-1` forgets it.
+**The seed is applied once, at first boot, and is then retired**: nothing in Nightbase writes `wifi.*` again on a later boot (`nightbase-seed` stops once a seed was applied; the hotspot and radio services only read the profiles), so the layer on top (SkyCtl) may change or replace the home network, the hotspot and everything else afterwards.
 **With a hotspot too**, the home network is preferred: `nightbase-hotspot.service` waits up to 45 s for the
 radio to join one and starts the hotspot only when none connected (`docs/network.md`).
 
@@ -174,5 +175,5 @@ with `error`, `applied`, or `applied-with-errors` with `failed`).
 
 ## What the manifest says the seed reader understands
 
-`manifest.json` has `seed.features`, a list of strings. `wifi_country`: the image reads the top-level `wifi.country`. `wifi_networks`: the image reads `wifi.networks` (a seed with it is refused by an image without it, so SkyCtl Imager sends networks only to images that list it). An image whose manifest has no such
+`manifest.json` has `seed.features`, a list of strings. `wifi_country`: the image reads the top-level `wifi.country`. `wifi_networks`: the image reads `wifi.networks`, one entry at most (a seed with it is refused by an image without it, so SkyCtl Imager sends networks only to images that list it). An image whose manifest has no such
 list (Nightbase beta.5 and older) refuses a seed with a `wifi` key, so SkyCtl Imager then sends the country in `hotspot.country` only (when there is a hotspot).
