@@ -1,7 +1,8 @@
 # ZWO ASIAIR Plus (Raspberry Pi CM4) (`asiair-plus-cm4`)
 
-Flavour `rpi` (`docs/flavour-rpi.md`). **Never booted; no part of this has run on
-a real unit.** Hardware facts come from OpenAstro's notes
+Flavour `rpi` (`docs/flavour-rpi.md`). **Booted on a real unit (from v0.1.0-beta.2,
+2026-12-29); only what the `hardware-verification` issues record as checked
+has run, the rest is unverified.** Hardware facts come from OpenAstro's notes
 (`araos-zwo-asiair-plus-cm4`, GPL-2.0, credited in `NOTICE.md`; nothing is copied
 from it) and from Raspberry Pi's documentation of the CM4.
 
